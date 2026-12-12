@@ -7,6 +7,7 @@ public partial class SyncWindow : Window
 {
     readonly DispatcherTimer poll = new() { Interval = TimeSpan.FromSeconds(1) };
     int index;
+    string[] labels=[];
     int? cap, half;
     public int? Selection { get; private set; }
 
@@ -25,8 +26,9 @@ public partial class SyncWindow : Window
             var screens = Displays.Read();
             if (screens.Count == 0) throw new InvalidOperationException("No active displays");
             index %= screens.Count;
+            labels=screens.Select(screen=>screen.ToString()).ToArray();
             var screen = screens[index];
-            Monitor.Content = screen.ToString() + (screens.Count > 1 ? "   ›" : "");
+            Monitor.Content = screen.ToString() + (screens.Count > 1 ? "   ⌄" : "");
             Monitor.IsHitTestVisible = screens.Count > 1;
             var v = screen.Vrr;
             State.Text = v?.Description ?? "Unknown";
@@ -54,8 +56,11 @@ public partial class SyncWindow : Window
             Half.IsEnabled = Preset.IsEnabled = false;
         }
     }
-    void NextDisplay(object sender, RoutedEventArgs e) { index++; Refresh(); }
+    void PickDisplay(object sender,RoutedEventArgs e)
+    {
+        if(labels.Length>1) MainWindow.Choose(Monitor,labels,index,i=>{index=i; Refresh();});
+    }
     void ChooseHalf(object sender, RoutedEventArgs e) { Selection = half; DialogResult = true; }
     void ChooseCap(object sender, RoutedEventArgs e) { Selection = cap; DialogResult = true; }
-    void Dismiss(object sender, RoutedEventArgs e) => Close();
+
 }

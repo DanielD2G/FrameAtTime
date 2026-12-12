@@ -141,6 +141,6 @@ public partial class MainWindow
     {
         if (updates == null) return;
         var message = await updates.Check();
-        if (IsLoaded) MessageBox.Show(this,message,"Frame At Time updates",MessageBoxButton.OK,MessageBoxImage.Information);
+        if (IsLoaded) Prompt.Info(this,"Frame At Time updates",message);
     }
 }

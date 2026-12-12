@@ -70,7 +70,11 @@ static class UiTest
     static extern bool PostMessageW(nint hwnd, int message, nint wParam, nint lParam);
     [DllImport("user32.dll")]
     static extern bool IsWindowVisible(nint hwnd);
-    public static int Run(int externalPid=0,string? replay=null,bool output=false,RtxOptions? rtx=null,bool warp=false,int finalRate=30,bool auto=false,bool home=false)
+    [DllImport("user32.dll")]
+    static extern bool SetForegroundWindow(nint hwnd);
+    [DllImport("user32.dll")]
+    static extern nint GetForegroundWindow();
+    public static int Run(int externalPid=0,string? replay=null,bool output=false,RtxOptions? rtx=null,bool warp=false,int finalRate=30,bool auto=false,bool home=false,bool games=false)
     {
         int result = 1;
         var thread = new Thread(() =>
@@ -79,7 +83,9 @@ static class UiTest
             app.InitializeComponent();
 
             var history=home ? new GameHistory(GameHistory.DefaultPath) :
-                auto ? new GameHistory(Path.Combine(AppContext.BaseDirectory,"test-history.json")) : null;
+                auto || games ? new GameHistory(Path.Combine(AppContext.BaseDirectory,"test-history.json")) : null;
+            string testGame=Path.Combine(AppContext.BaseDirectory,"FrameAtTime.Probe.exe");
+            if(games) history!.Save(testGame);
             var win = new MainWindow(history) { ShowActivated = false };
             win.Loaded += async (_,_) =>
             {
@@ -102,16 +108,76 @@ static class UiTest
                         image.Save(output);
                         return bitmap;
                     }
-                    void Click(Button b) => b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    void Click(System.Windows.Controls.Primitives.ButtonBase b)
+                    {
+                        if(b is System.Windows.Controls.Primitives.ToggleButton t) t.IsChecked=t.IsChecked!=true;
+                        b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    }
+                    ContextMenu? opened=null;
+                    EventManager.RegisterClassHandler(typeof(ContextMenu),ContextMenu.OpenedEvent,
+                        new RoutedEventHandler((sender,_)=>opened=(ContextMenu)sender));
+                    void ChooseOption(Button b,int i)
+                    {
+                        Click(b);
+                        var menu=opened!;
+                        ((MenuItem)menu.Items[i]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                        menu.IsOpen=false;
+                    }
+                    if(games)
+                    {
+                        win.CreateTray();
+                        win.StartWatcher();
+                        await Task.Delay(350);
+                        Assert(win.Idle && !win.Hud.IsVisible && !win.Watching);
+                        Click(win.HideButton);
+                        Assert(!win.IsVisible);
+                        var handle=new WindowInteropHelper(win).Handle;
+                        using var game=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(testGame,"--source 60") {
+                            UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true })!;
+                        var drain=game.StandardOutput.ReadToEndAsync();
+                        async Task WaitFor(Func<bool> ok,string label)
+                        {
+                            for(int i=0;i<70 && !ok();i++) await Task.Delay(100);
+                            Console.WriteLine($"{label}  Focus {GetForegroundWindow()==game.MainWindowHandle} HUD {win.Hud.IsVisible}, auto {win.AutoLabel.Text}, meter {win.Watching}, frames {win.Hud.Frames}, {win.Home.Notice.Text}");
+                            Assert(ok());
+                        }
+                        try
+                        {
+                            await WaitFor(()=>win.Watching && win.Hud.IsVisible && win.Hud.Frames>30,"Capture");
+                            Capture("capture-meter",win.Hud);
+                            win.Restore(true);
+                            await WaitFor(()=>!win.Watching && !win.Hud.IsVisible,"Focus library");
+                            Assert(SetForegroundWindow(game.MainWindowHandle));
+                            Click(win.HideButton);
+                            await WaitFor(()=>win.Watching && win.Hud.Frames>10,"Focus game");
+                            Assert(PostMessageW(handle,0x312,0x4641,0));
+                            await WaitFor(()=>!win.Hud.IsVisible && !win.Watching,"Hide");
+                            Assert(PostMessageW(handle,0x312,0x4641,0));
+                            await WaitFor(()=>win.Watching && win.Hud.IsVisible,"Show");
+                            Assert(PostMessageW(handle,0x312,0x4642,0));
+                            await WaitFor(()=>!win.Watching && win.AutoLabel.Text=="Stop Auto" && win.Hud.Frames>=30,"Limit on");
+                            Assert(!win.IsVisible);
+                            Capture("game-limit",win.Hud);
+                            Assert(PostMessageW(handle,0x312,0x4642,0));
+                            await WaitFor(()=>win.Watching && win.Idle && win.Hud.Frames>=10,"Limit off");
+                        }
+                        finally { game.StandardInput.Close(); await game.WaitForExitAsync(); await drain; }
+                        await WaitFor(()=>!win.Watching && !win.Hud.IsVisible,"Game exited");
+                        Assert(!win.IsVisible);
+                        win.Restore(true);
+                        Assert(win.Idle && win.IsVisible);
+                        Console.WriteLine($"Limit key registered: {win.HasLimitKey}");
+                        result=0;
+                        return;
+                    }
                     if(home)
                     {
                         win.CreateTray();
                         await Task.Delay(400);
                         Assert(win.Idle && win.Home.IsVisible && !win.Meter.IsVisible);
+                        win.ShowHome();
+                        await Task.Delay(100);
                         Capture("home");
-                        ContextMenu? opened=null;
-                        EventManager.RegisterClassHandler(typeof(ContextMenu),ContextMenu.OpenedEvent,
-                            new RoutedEventHandler((sender,_)=>opened=(ContextMenu)sender));
                         Click(win.Home.Options);
                         await Task.Delay(180);
                         var menu=opened ?? throw new Exception("Library menu did not open");
@@ -138,12 +204,49 @@ static class UiTest
                         if(pixel[3]!=255 || pixel.Take(3).Max()>100)
                             throw new Exception("Library menu has a light or transparent icon gutter");
                         Console.WriteLine("Dark menu, highlight and scrolling passed.");
+                        Click(win.HideButton);
+                        Assert(!win.IsVisible);
+                        var tray=win.OpenTrayMenu();
+                        await Task.Delay(150);
+                        Assert(tray.IsOpen && !win.IsVisible);
+                        Capture("tray",tray);
+                        ((MenuItem)tray.Items[0]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                        Assert(!tray.IsOpen && win.Home.IsVisible);
+                        var dialog=new Prompt(win,"Remove game");
+                        dialog.ContentRendered+=(_,_)=>{ Capture("confirm",dialog); dialog.Close(); };
+                        Assert(!dialog.ShowMessage("Remove this game and its session summaries? Saved profiles and CSV files will stay in place.","Remove"));
+                        var picker=new FilePicker(".exe",false,AppContext.BaseDirectory){Owner=win};
+                        picker.ContentRendered+=async (_,_)=>{
+                            for(int i=0;i<30 && picker.Entries.Items.Count==0;i++) await Task.Delay(60);
+                            picker.Filter.Text="FrameAtTime.Probe";
+                            await Task.Delay(100);
+                            Capture("picker",picker);
+                            if(picker.Entries.Items.Count==1) {picker.Entries.SelectedIndex=0;Click(picker.Accept);}
+                            else picker.Close();
+                        };
+                        Assert(picker.ShowDialog()==true && picker.Files.SequenceEqual(new[]{testGame}));
+                        var config=new RtxWindow(60,new RtxOptions()) {Owner=win};
+                        config.ContentRendered+=(_,_)=>{
+                            Click(config.Latency);
+                            ChooseOption(config.Quality,1);
+                            ChooseOption(config.Generation,2);
+                            Capture("studio",config);
+                            config.Close();
+                        };
+                        config.ShowDialog();
+                        Assert(config.Options is {Boost:true,Quality:1,Factor:3});
+                        var warpDialog=new WarpWindow("Game   ·   120 Hz output") {Owner=win};
+                        warpDialog.ContentRendered+=(_,_)=>{Click(warpDialog.MouseMode);Capture("warp-config",warpDialog);warpDialog.Close();};
+                        warpDialog.ShowDialog();
+                        var syncDialog=new SyncWindow {Owner=win};
+                        syncDialog.ContentRendered+=(_,_)=>{Capture("screen-settings",syncDialog);syncDialog.Close();};
+                        syncDialog.ShowDialog();
                         win.WindowState=WindowState.Minimized;
                         await Task.Delay(220);
                         Assert(!win.IsVisible && win.Idle);
                         win.Restore(true);
                         await Task.Delay(200);
-                        Click(win.Home.OpenMeter);
+                        win.Start(MainWindow.Mode.Clock);
                         await Task.Delay(1100);
                         Assert(win.Plot.Mean>0 && win.Meter.IsVisible);
                         Assert(Math.Abs(win.ActualWidth-426)<2 && Math.Abs(win.ActualHeight-301)<2);
@@ -324,7 +427,7 @@ static class UiTest
                         return;
                     }
                     Assert(win.Home.IsVisible && win.Idle);
-                    Click(win.Home.OpenMeter);
+                    win.Start(MainWindow.Mode.Clock);
                     await Task.Delay(2000);
                     Assert(win.Plot.Mean is > 7 and < 10);
                     Capture("clock");
@@ -368,8 +471,8 @@ static class UiTest
                     win.SelectProfile("FrameAtTime.Probe.exe",0);
                     var driver=new RtxWindow("Frame At Time - frameattime.probe.exe") {Owner=win};
                     driver.ContentRendered+=(_,_)=>{
-                        Click(driver.Quality);
-                        Click(driver.Generation);
+                        ChooseOption(driver.Quality,1);
+                        ChooseOption(driver.Generation,1);
                         Assert(driver.Options is {Quality:1,Factor:2} && driver.Run.IsEnabled);
                         Capture("dlss-profile",driver);
                         driver.Close();

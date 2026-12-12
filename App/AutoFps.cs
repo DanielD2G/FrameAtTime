@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Media;
-using Microsoft.Win32;
 
 namespace FrameAtTime;
 
@@ -41,9 +40,8 @@ public partial class MainWindow
             Item(m,"Use " + Path.GetFileName(exe), () => ConfirmAuto(exe,processId));
         Item(m,"Choose game executable…", () =>
         {
-            var dialog = new OpenFileDialog { Filter = "Game executable (*.exe)|*.exe", CheckFileExists = true };
-            if (dialog.ShowDialog(this) == true) ConfirmAuto(dialog.FileName,0);
-        });
+            if(FilePicker.Pick(this,".exe") is [var file]) ConfirmAuto(file,0);
+        },"Folder");
         AddWindows(m,ConfirmAuto);
         m.IsOpen = true;
     }
@@ -51,9 +49,7 @@ public partial class MainWindow
     void ConfirmAuto(string path,int id)
     {
         var source = id == 0 ? $"the next visible window of {path}" : $"{Path.GetFileName(path)} (PID {id})";
-        if (MessageBox.Show(this,
-            $"Use Windows Graphics Capture for {source}?\n\nAuto adjusts a paced copy to the available frames and your display. The game keeps rendering independently. Use windowed SDR with V-Sync. Capture can add latency and GPU load. Only timing data is saved.\n\nStop Auto ends the session. Apply switches to a fixed output rate.",
-            "Auto FPS",MessageBoxButton.OKCancel,MessageBoxImage.Information,MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
+        if (!Prompt.Confirm(this,"Auto FPS",$"Use Windows Graphics Capture for {source}?\n\nAuto adjusts a paced copy to the available frames and your display. The game keeps rendering independently. Use windowed SDR with V-Sync. Capture can add latency and GPU load. Only timing data is saved.\n\nStop Auto ends the session. Apply switches to a fixed output rate.","Start Auto")) return;
         try
         {
             if (id == 0) ArmAuto(path);

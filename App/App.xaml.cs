@@ -24,6 +24,12 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        EventManager.RegisterClassHandler(typeof(Window),UIElement.MouseLeftButtonDownEvent,
+            new System.Windows.Input.MouseButtonEventHandler((sender,ev)=>{
+                var window=(Window)sender;
+                if(window.WindowStyle==WindowStyle.None && window.Template?.FindName("Handle",window) is FrameworkElement {IsMouseOver:true}
+                    && ev.LeftButton==System.Windows.Input.MouseButtonState.Pressed) window.DragMove();
+            }));
         if (e.Args.FirstOrDefault() == "--stream")
         {
             int code;

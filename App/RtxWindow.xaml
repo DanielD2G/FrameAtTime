@@ -1,11 +1,6 @@
 <Window x:Class="FrameAtTime.RtxWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Title="RTX studio" Width="426" SizeToContent="Height" WindowStartupLocation="CenterOwner" ResizeMode="NoResize" WindowStyle="None" Background="#202020" Foreground="#EEE" FontSize="15" UseLayoutRounding="True" ShowInTaskbar="False">
-    <Border BorderBrush="#444" BorderThickness="1" CornerRadius="9" Padding="19,14,19,19">
+    Title="RTX studio" Style="{StaticResource Dialog}" WindowStartupLocation="CenterOwner">
         <StackPanel>
-            <DockPanel>
-                <Button DockPanel.Dock="Right" IsCancel="True" Content="&#xE8BB;" Style="{StaticResource Caption}" Height="30" AutomationProperties.Name="Close"/>
-                <TextBlock Name="Heading" Text="RTX studio" FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center"/>
-            </DockPanel>
             <TextBlock Name="Subtitle" TextTrimming="CharacterEllipsis" Text="Frame At Time   /   Direct3D 12   ·   1280 × 720" Margin="0,4,0,16" Foreground="#52E5BA"/>
             <Grid>
                 <Grid.Resources>
@@ -14,19 +9,18 @@
                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="176"/></Grid.ColumnDefinitions>
                 <Grid.RowDefinitions><RowDefinition Height="48"/><RowDefinition Name="ReflexRow" Height="48"/><RowDefinition Height="48"/></Grid.RowDefinitions>
                 <TextBlock Text="Rendering"/>
-                <TextBlock Name="ReflexLabel" Grid.Row="1" Text="Reflex Low Latency"/>
+                <TextBlock Name="ReflexLabel" Grid.Row="1" Text="Reflex Boost"/>
                 <TextBlock Grid.Row="2" Text="Frame Generation"/>
-                <Button Grid.Column="1" Height="39" FontSize="15" Name="Quality" Click="CycleQuality" ToolTip="Change rendering mode"/>
-                <Button Grid.Column="1" Height="39" FontSize="15" Name="Latency" Grid.Row="1" Click="CycleBoost" ToolTip="Toggle Boost"/>
-                <Button Grid.Column="1" Height="39" FontSize="15" Name="Generation" Grid.Row="2" Click="CycleFrames" ToolTip="Cycle requested multiplier"/>
+                <Button Grid.Column="1" Height="39" FontSize="15" Name="Quality" Click="PickQuality" ToolTip="Change rendering mode"/>
+                <ToggleButton Grid.Column="1" HorizontalAlignment="Right" Name="Latency" Grid.Row="1" Click="ToggleBoost" ToolTip="Reflex is on. Enable Boost to keep GPU clocks high." AutomationProperties.Name="Reflex Boost"/>
+                <Button Grid.Column="1" Height="39" FontSize="15" Name="Generation" Grid.Row="2" Click="PickFrames" ToolTip="Select requested multiplier"/>
             </Grid>
-            <Border Background="#2D2D2D" Padding="12" Margin="0,14,0,16" CornerRadius="8">
+            <Border Background="{StaticResource Surface}" Padding="12" Margin="0,14,0,16" CornerRadius="8">
                 <StackPanel>
                     <TextBlock Name="Summary" FontWeight="SemiBold" TextWrapping="Wrap"/>
                     <TextBlock Name="Explanation" Foreground="#BBB" TextWrapping="Wrap" Margin="0,6,0,0"/>
                 </StackPanel>
             </Border>
-            <Button Name="Run" Click="Start" IsDefault="True" Height="42" Background="#195443" BorderBrush="#27876F" Content="Launch scene"/>
+            <Button Name="Run" Click="Start" IsDefault="True" Height="42" Style="{StaticResource Primary}" Content="Launch scene"/>
         </StackPanel>
-    </Border>
 </Window>

@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
-using Microsoft.Win32;
 
 namespace FrameAtTime;
 
@@ -13,7 +12,7 @@ public partial class MainWindow
     RunSummary? summary;
     bool saveCsv;
     long checkpoint;
-    const string TrayHint="Minimize or close to keep running in the system tray.";
+    const string TrayHint="Closing keeps Frame At Time in the tray.";
     internal bool Idle => mode==Mode.Idle && child==null && trace==null;
 
     void ConnectHome()
@@ -21,20 +20,23 @@ public partial class MainWindow
         Home.Add.Click+=(_,_)=>AddGame();
         Home.GetStarted.Click+=(_,_)=>{ if(Home.Selected==null) AddGame(); else ImportHistory(); };
         Home.Options.Click+=Menu;
-        Home.OpenMeter.Click+=(_,_)=>OpenMeter();
+        Home.OpenMeter.Click+=(s,e)=>{
+            if(!Idle) OpenMeter();
+            else if(Home.Selected is { } game) SelectProfile(game.Path,Running(game.Path).FirstOrDefault());
+            else Games(s,e);
+        };
         Home.MeasureButton.Click+=(_,_)=>MeasureGame();
         Home.Enable.Click+=(_,_)=>{ if(Home.Selected is { } game) ConfirmAuto(game.Path,0); };
         Home.More.Click+=(_,_)=>{
             if(Home.Selected is not { } game) return;
             var menu=Popup(Home.More);
-            Item(menu,"NVIDIA profile…",()=>SelectProfile(game.Path,Running(game.Path).FirstOrDefault()));
-            Item(menu,"Import PresentMon CSV…",ImportHistory);
+            Item(menu,"NVIDIA profile…",()=>SelectProfile(game.Path,Running(game.Path).FirstOrDefault()),"Sliders");
+            Item(menu,"Import PresentMon CSV…",ImportHistory,"FileIcon");
             if(summary==null || !summary.Path.Equals(game.Path,StringComparison.OrdinalIgnoreCase))
                 Item(menu,"Remove from library…",()=>{
-                    if(MessageBox.Show(this,$"Remove {game.Name} and its session summaries? Saved profiles and CSV files will stay in place.",
-                        "Remove game",MessageBoxButton.OKCancel,MessageBoxImage.Question,MessageBoxResult.Cancel)!=MessageBoxResult.OK) return;
+                    if(!Prompt.Confirm(this,"Remove game",$"Remove {game.Name} and its session summaries? Saved profiles and CSV files will stay in place.","Remove")) return;
                     try { library?.Save(game.Path,forget:true); ShowHome(); } catch(Exception ex){ Error(ex); }
-                });
+                },"Trash").Foreground=(System.Windows.Media.Brush)FindResource("Danger");
             menu.IsOpen=true;
         };
     }
@@ -44,9 +46,8 @@ public partial class MainWindow
         void Register(string path,int id) { Remember(path); ShowHome(path); }
         var menu=Popup(Home.Add);
         Item(menu,"Choose game executable…",()=>{
-            var dialog=new OpenFileDialog {Filter="Game executable (*.exe)|*.exe",CheckFileExists=true};
-            if(dialog.ShowDialog(this)==true) Register(dialog.FileName,0);
-        });
+            if(FilePicker.Pick(this,".exe") is [var file]) Register(file,0);
+        },"Folder");
         AddWindows(menu,Register);
         menu.IsOpen=true;
     }
@@ -107,13 +108,12 @@ public partial class MainWindow
     async void ImportHistory()
     {
         if(Home.Selected is not { } game || library==null) return;
-        var dialog=new OpenFileDialog {Filter="PresentMon v1 (*.csv)|*.csv",Multiselect=true};
-        if(dialog.ShowDialog(this)!=true) return;
+        var files=FilePicker.Pick(this,".csv",true);
+        if(files.Length==0) return;
         try
         {
             double hz=Displays.ForWindow(hwnd).Hertz;
             Home.Notice.Text="Reading frame intervals…";
-            var files=dialog.FileNames;
             var runs=await Task.Run(()=>files.Select(file=>RunSummary.Import(game.Path,file,hz)).ToArray());
             foreach(var run in runs) library.Save(game.Path,run);
             ShowHome(game.Path);
@@ -124,7 +124,7 @@ public partial class MainWindow
 
     void Remember(string path,GameRun? run=null)
     {
-        try { library?.Save(path,run); }
+        try { library?.Save(path,run); if(library!=null) registered.Add(path); }
         catch(Exception ex) { Home.Notice.Text="History unavailable · "+ex.Message; }
     }
     void BeginHistory(string path,string source,double hz)
@@ -150,15 +150,24 @@ public partial class MainWindow
     internal void ShowHome(string? focus=null)
     {
         if(mode==Mode.Clock) { Stop(); Hud.Hide(); mode=Mode.Idle; }
-        if(mode==Mode.Idle) timer.Stop();
+        if(mode==Mode.Idle && !Watching) timer.Stop();
         Meter.Visibility=ReturnHome.Visibility=Visibility.Collapsed;
         Home.Visibility=Visibility.Visible;
         ResizeView(true);
-        Home.OpenMeter.Content=mode==Mode.Idle?"Open meter":"Return to session";
+        Home.OpenMeter.Tag=FindResource(mode==Mode.Idle?"Game":"Pulse");
+        Home.OpenMeter.Content=mode==Mode.Idle?"Game profile":"Return to session";
+        Home.KeyHint.Text=(limitKey?"Ctrl + Alt + L   Limit":"Limit shortcut busy")+"     "+(HasShortcut?"Ctrl + Alt + F   HUD":"HUD shortcut busy");
         Home.Notice.Text=updates?.Pending==true ? "Update ready. Choose Exit and update in the tray menu." :
             mode==Mode.Idle ? TrayHint : "Session active   ·   "+Status.Text;
         Checkpoint(true);
-        try { Home.LoadGames(library?.Read() ?? new(),library?.Bytes??0,focus??summary?.Path); }
+        try
+        {
+            var games=library?.Read() ?? new();
+            retryAt=0;
+            registered.Clear();
+            foreach(var game in games) registered.Add(game.Path);
+            Home.LoadGames(games,library?.Bytes??0,focus??summary?.Path);
+        }
         catch(Exception ex) { Home.LoadGames(new(),0); Home.Notice.Text="History unavailable · "+ex.Message; }
     }
     void OpenMeter()
@@ -173,7 +182,7 @@ public partial class MainWindow
         Meter.Visibility=ReturnHome.Visibility=Visibility.Visible;
         ResizeView(false);
     }
-    double homeWidth=886,homeHeight=602, meterWidth=426,meterHeight=301;
+    double homeWidth=940,homeHeight=644, meterWidth=426,meterHeight=301;
     void ResizeView(bool home)
     {
         if((MinWidth>500)==home) return;

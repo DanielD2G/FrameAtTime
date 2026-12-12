@@ -14,16 +14,23 @@ Ejecutá **[FrameAtTime-Setup.exe](https://github.com/DanielD2G/FrameAtTime/rele
 
 Para que la aplicación elija los FPS por vos, pulsá **Auto FPS** y seleccioná una ventana o el ejecutable antes de abrir el juego. [Cómo funciona el ajuste automático](#auto-fps).
 
-1. Abrí `FrameAtTime.exe`. Aparece tu biblioteca de juegos. **Open meter** abre la prueba del reloj local.
-2. Con el botón de cuatro cuadrados elegí el ejecutable de renderizado o una ventana abierta. Evitá seleccionar el launcher. La selección abre el perfil del controlador.
+1. Abrí `FrameAtTime.exe`. Aparece tu biblioteca de juegos. El reloj de prueba está en **Menu → Tests and tools → Local timing test**.
+2. Usá **+** para elegir el ejecutable que renderiza el juego. Evitá seleccionar el launcher. Elegí el juego y pulsá **Game profile** para abrir su perfil de NVIDIA.
 3. Escribí un límite entre 20 y 1000 FPS y pulsá **Apply** o Enter. Reiniciá el juego para que lea la configuración. El perfil persiste al cerrar la utilidad y puede afectar a otros programas con el mismo nombre de archivo. Si el controlador agrupa varios ejecutables se pide confirmación.
 4. Para deshacer el cambio, elegí el juego guardado y usá **Restore previous NVIDIA limit** en el menú o aplicá 0. El respaldo se guarda en `%LOCALAPPDATA%\FrameAtTime\Profiles`. Evitá editar el perfil desde otra herramienta al mismo tiempo.
 
-El alfiler mantiene la ventana visible. El menú **Direct3D 11 test** abre una prueba con movimiento propia. Permite cambiar FPS mientras corre. **Local timing test** vuelve a medir sólo el reloj. La escala vertical de la curva abarca ±50 % del intervalo objetivo con un mínimo de ±2 ms. Los extremos fuera de rango se recortan. Cada punto representa una muestra, el texto promedia hasta 120 intervalos. En un perfil sin datos se muestra un aviso.
+El alfiler mantiene la ventana visible. El menú **Menu → Tests and tools → Direct3D 11 test** abre una prueba con movimiento propia. Permite cambiar FPS mientras corre. **Local timing test** vuelve a medir sólo el reloj. La escala vertical de la curva abarca ±50 % del intervalo objetivo con un mínimo de ±2 ms. Los extremos fuera de rango se recortan. Cada punto representa una muestra, el texto promedia hasta 120 intervalos. En un perfil sin datos se muestra un aviso.
 
 ### Biblioteca e historial
 
-Agregá un ejecutable con **+**. Con el juego abierto, usá **Measure** para medir con PresentMon sin cambiar el límite, o **Use Auto** para ajustar la salida. Windows puede pedir permisos para medir. Registrar un juego por sí solo no inicia capturas.
+Cuando la app está libre, el medidor aparece automáticamente al poner en primer plano la ventana principal de un juego registrado, incluso desde la bandeja. Usa las marcas de tiempo de Windows Graphics Capture. Los FPS de captura pueden diferir de los FPS renderizados o mostrados. La vista previa no guarda imágenes ni historial. Windows puede mostrar un borde de captura. Podés desactivarla en **Menu → Show meter in games** o desde la bandeja. Tu preferencia se conserva.
+
+| Atajo | Con un juego registrado en primer plano |
+| --- | --- |
+| **Ctrl + Alt + L** | Activa o desactiva Auto. Ajusta la salida de una copia capturada sin cambiar el renderizado del juego ni su perfil. |
+| **Ctrl + Alt + F** | Muestra u oculta el medidor. |
+
+Usá una ventana SDR con V-Sync. La captura puede agregar latencia y carga de GPU. Para guardar una sesión, usá **Measure** para medir los cuadros mostrados con PresentMon, o **Use Auto** para ajustar la salida. Windows puede pedir permisos para medir. Sólo la instancia principal activa la detección automática. Si otra aplicación ocupa un atajo, vas a ver un aviso en la biblioteca.
 
 Seleccioná una sesión para consultar la curva de FPS, la media y el p99 del tiempo de cuadro. **Auto applied** muestra el último objetivo real y hasta ocho decisiones recientes. **Auto estimate** usa el mismo algoritmo con hasta 120 segundos de tasas de entrada. Si ya tenías otro límite, si la captura pierde cuadros o si cambiás de pantalla, el resultado puede variar. Desde **•••** podés importar archivos PresentMon v1 que coincidan con el ejecutable. La estimación usa la frecuencia de la pantalla donde está la biblioteca.
 
@@ -76,7 +83,7 @@ En la prueba `Tests.exe auto` con la escena D3D11 propia y el monitor a 120 Hz, 
 **Pace window live · Experimental** permite cambiar la frecuencia de una copia visible del juego sin reiniciarlo. El juego sigue renderizando a su propio ritmo. Esta modalidad puede sumar latencia y carga gráfica. El perfil de NVIDIA queda intacto.
 
 1. Usá un juego en ventana SDR, con V-Sync activado y capacidad para renderizar al ritmo de la pantalla. Desactivá otros límites. El prototipo se probó a 120 Hz en Windows con la RTX 5080. Evitá HDR, pantallas clonadas, pantalla completa exclusiva y ventanas siempre visibles.
-2. Elegí el proceso abierto desde los cuatro cuadrados. Escribí el objetivo y abrí **Pace window live · Experimental** desde el menú. Confirmá la ventana que se va a capturar. Windows puede mostrar un borde de captura.
+2. Elegí el proceso abierto desde el menú del mando. Escribí el objetivo y abrí **Pace window live · Experimental** desde el menú. Confirmá la ventana que se va a capturar. Windows puede mostrar un borde de captura.
 3. Cambiá los FPS con **Apply** mientras se ejecuta. En la pantalla de 120 Hz se puede elegir 120, 60, 40 o 30. **Ctrl + Alt + F** alterna el overlay. Elegí **Stop paced output** para cerrar la copia. Si cambiás el tamaño o la pantalla, volvé a abrir la salida.
 
 ![Cambio de 60 a 30 FPS en la prueba local](docs/output30.png)
@@ -97,7 +104,7 @@ Frame At Time no inyecta DLL, no modifica archivos del juego y no clasifica la p
 
 ![Overlay de Frame At Time](docs/overlay.png)
 
-- Seleccioná la **ventana abierta** del juego desde los cuatro cuadrados. Si cambiaste el límite y reiniciaste el juego, elegí el nuevo proceso. Un perfil guardado por sí solo no aporta datos en vivo.
+- Seleccioná la **ventana abierta** del juego desde el menú del mando. Si cambiaste el límite y reiniciaste el juego, elegí el nuevo proceso. Un perfil guardado por sí solo no aporta datos en vivo.
 - **Ctrl + Alt + F** muestra u oculta el overlay externo. Al mostrarlo por primera vez con un proceso seleccionado se inicia la captura. También podés elegir **Track live**. Aceptá el aviso de Windows sólo si querés medir ese título. Si otra aplicación usa el atajo, usá el menú.
 - **Benchmark 30 seconds** deja cinco segundos para volver al juego y mide treinta. El overlay queda visible con el resultado. Las pruebas gráficas locales también lo muestran. **Stop tracking** cierra la sesión en vivo. Ocultar el overlay mantiene la captura. Los CSV opcionales crecen con la duración de las sesiones. **Open captures folder** abre `%LOCALAPPDATA%\FrameAtTime\Captures`.
 - En el seguimiento por proceso, ambos gráficos muestran los intervalos entre cambios de imagen según PresentMon. Los FPS del overlay promedian las últimas 30 muestras y el p99 es el percentil de los últimos 180 tiempos de cuadro. El error p99 final mide la desviación absoluta respecto del límite. Los descartes se cuentan por separado. [Definiciones de PresentMon](https://github.com/GameTechDev/PresentMon/blob/main/README-ConsoleApplication.md).
@@ -116,7 +123,7 @@ Frame At Time no inyecta DLL, no modifica archivos del juego y no clasifica la p
 
 ### DLSS y generación de cuadros en juegos compatibles
 
-Elegí el ejecutable con los cuatro cuadrados. Si el controlador ya tiene un perfil para ese juego, abrí **DLSS driver settings…**. Elegí Quality, DLAA, Balanced o Performance y un multiplicador de 2× a 6× si el título y la GPU lo admiten. Guardá y reiniciá el juego con la función correspondiente habilitada dentro del juego. La lectura posterior verifica los valores del perfil. El juego o el controlador pueden ignorarlos. Consultá la [lista de compatibilidad de NVIDIA](https://www.nvidia.com/en-eu/geforce/news/nvidia-rtx-games-engines-apps/).
+Elegí el ejecutable con el menú del mando. Si el controlador ya tiene un perfil para ese juego, abrí **DLSS driver settings…**. Elegí Quality, DLAA, Balanced o Performance y un multiplicador de 2× a 6× si el título y la GPU lo admiten. Guardá y reiniciá el juego con la función correspondiente habilitada dentro del juego. La lectura posterior verifica los valores del perfil. El juego o el controlador pueden ignorarlos. Consultá la [lista de compatibilidad de NVIDIA](https://www.nvidia.com/en-eu/geforce/news/nvidia-rtx-games-engines-apps/).
 
 ![Configuración por juego](docs/dlss-profile.png)
 
@@ -134,7 +141,7 @@ El código de integración para motores propios está en [RtxHost.hpp](Native/Rt
 
 **Late warp experiment** compara dos vistas de la misma escena D3D11. La derecha corrige giro horizontal y vertical al final de la espera con una rotación máxima de 0,065 radianes. El retículo se dibuja después.
 
-**Window warp · Mouse look…** está disponible al elegir una ventana abierta. Usa la última captura SDR y presenta por defecto a la frecuencia del monitor. Configurá el campo horizontal de visión, las cuentas del mouse necesarias para girar 360° y una estimación del tiempo entre entrada y captura. Con **Cursor in window** se usan píxeles de desplazamiento del cursor dentro del área cliente. El seguimiento sólo funciona con la ventana seleccionada en primer plano. La pantalla pierde un 4 % por borde para dar margen al giro. El HUD del juego se desplaza con la escena. Si ves oscilaciones, revisá la sensibilidad y el retraso o elegí **Stop paced output**.
+**Window warp · Mouse look…** está disponible al elegir una ventana abierta. Usa la última captura SDR y presenta por defecto a la frecuencia del monitor. Configurá el campo horizontal de visión, las cuentas del mouse necesarias para girar 360° y una estimación del tiempo entre entrada y captura. Con **Use window cursor** se usan píxeles de desplazamiento del cursor dentro del área cliente. El seguimiento sólo funciona con la ventana seleccionada en primer plano. La pantalla pierde un 4 % por borde para dar margen al giro. El HUD del juego se desplaza con la escena. Si ves oscilaciones, revisá la sensibilidad y el retraso o elegí **Stop paced output**.
 
 ![Controles de reproyección externa](docs/window-warp.png)
 

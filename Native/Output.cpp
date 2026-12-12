@@ -67,18 +67,17 @@ static frame_at_time::Refresh refreshFor(const wchar_t* device) {
     return {};
 }
 
-static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int delay,bool cursor,bool automatic) {
+static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int delay,bool cursor,bool automatic,bool meter) {
     using namespace frame_at_time;
     if (!pid || !matches(source,pid) || source == GetDesktopWindow() || source == GetShellWindow()
-        || (GetWindowLongPtrW(source,GWL_EXSTYLE)&WS_EX_TOPMOST)) return 2;
+        || (!meter && (GetWindowLongPtrW(source,GWL_EXSTYLE)&WS_EX_TOPMOST))) return 2;
     const auto monitor = MonitorFromWindow(source,MONITOR_DEFAULTTONULL);
     MONITORINFOEXW display{};
     display.cbSize = sizeof display;
     if (!monitor || !GetMonitorInfoW(monitor,&display)) return 3;
     const auto refresh = refreshFor(display.szDevice);
-    if (!refresh.numerator || !refresh.denominator) return 3;
-    if (!refresh.divisor(initial)) return 4;
-    const auto period = refresh.offset(1);
+    if (!meter && (!refresh.numerator || !refresh.denominator)) return 3;
+    if (!meter && !refresh.divisor(initial)) return 4;
     if (!GraphicsCaptureSession::IsSupported()) return 5;
     auto factory = get_activation_factory<GraphicsCaptureItem,IGraphicsCaptureItemInterop>();
     GraphicsCaptureItem item{nullptr};
@@ -98,7 +97,7 @@ static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int d
     winrt::Windows::Foundation::IInspectable wrapped{nullptr};
     check_hresult(CreateDirect3D11DeviceFromDXGIDevice(dxgi.get(),reinterpret_cast<IInspectable**>(put_abi(wrapped))));
     auto pool = Direct3D11CaptureFramePool::CreateFreeThreaded(wrapped.as<Direct3D11::IDirect3DDevice>(),
-        DirectXPixelFormat::B8G8R8A8UIntNormalized,8,size);
+        DirectXPixelFormat::B8G8R8A8UIntNormalized,meter?3:8,size);
     auto capture = pool.CreateCaptureSession(item);
     if (auto options = capture.try_as<IGraphicsCaptureSession2>()) options.IsCursorCaptureEnabled(false);
     if (auto timing = capture.try_as<IGraphicsCaptureSession5>())
@@ -109,6 +108,32 @@ static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int d
         SetEvent(available->get());
     });
 
+    if (meter) {
+        // Capture arrival intervals only. No swap chain, pixel readback or paced output.
+        auto pipe = GetStdHandle(STD_INPUT_HANDLE);
+        long long previous = 0;
+        capture.StartCapture();
+        while (matches(source,pid) && PeekNamedPipe(pipe,nullptr,0,nullptr,nullptr,nullptr)) {
+            if (GetForegroundWindow()!=source || IsIconic(source)) break;
+            if (WaitForSingleObject(available->get(),100)!=WAIT_OBJECT_0) continue;
+            for (int i=0; i<3; ++i) {
+                auto frame = pool.TryGetNextFrame();
+                if (!frame) break;
+                const auto ticks = frame.SystemRelativeTime().count();
+                frame.Close();
+                if (ticks<=previous) continue;
+                if (previous && std::printf("%lld\n",ticks-previous)<0) return 0;
+                previous=ticks;
+            }
+            if (std::fflush(stdout)) break;
+        }
+        arrival.revoke();
+        capture.Close();
+        pool.Close();
+        return 0;
+    }
+
+    const auto period = refresh.offset(1);
     // The game keeps focus and receives pointer input. Never put this above other applications.
     HWND output = CreateWindowExW(WS_EX_NOACTIVATE|WS_EX_LAYERED|WS_EX_TRANSPARENT|WS_EX_TOOLWINDOW,
         L"STATIC",L"Frame At Time - Paced output",WS_POPUP,0,0,size.Width,size.Height,
@@ -344,7 +369,8 @@ static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int d
 int main(int argc,char** argv) {
     if (argc==2 && !std::strcmp(argv[1],"--signal")) return refreshFor(nullptr).denominator ? 0 : 3;
     bool automatic=argc==5 && !std::strcmp(argv[4],"auto");
-    if (!automatic && argc!=4 && argc!=7 && argc!=8) return 1;
+    bool meter=argc==5 && !std::strcmp(argv[4],"meter");
+    if (!meter && !automatic && argc!=4 && argc!=7 && argc!=8) return 1;
     bool cursor=argc==8;
     if(cursor && std::strcmp(argv[7],"cursor")) return 1;
     int fov=0,sensitivity=0,delay=0;
@@ -355,7 +381,7 @@ int main(int argc,char** argv) {
     try {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         init_apartment(apartment_type::multi_threaded);
-        return run(reinterpret_cast<HWND>(std::strtoull(argv[1],nullptr,10)),std::strtoul(argv[2],nullptr,10),std::atoi(argv[3]),fov,sensitivity,delay,cursor,automatic);
+        return run(reinterpret_cast<HWND>(std::strtoull(argv[1],nullptr,10)),std::strtoul(argv[2],nullptr,10),std::atoi(argv[3]),fov,sensitivity,delay,cursor,automatic,meter);
     } catch (const hresult_error& ex) {
         std::fwprintf(stderr,L"Capture failed (0x%08x): %ls\n",static_cast<unsigned>(ex.code().value),ex.message().c_str());
         return 12;

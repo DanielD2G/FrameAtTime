@@ -32,9 +32,15 @@ public partial class Library : UserControl
                 $"{latest.Fps:0.#} FPS   ·   {game.Runs.Count} session{(game.Runs.Count==1?"":"s")}",12,Muted);
             caption.Margin=new Thickness(0,3,0,0);
             stack.Children.Add(caption);
-            Games.Items.Add(new ListBoxItem {Content=stack,Tag=game,ToolTip=game.Path});
+            var entry=new DockPanel();
+            entry.Children.Add(new System.Windows.Shapes.Path {
+                Data=(Geometry)FindResource("Game"), Style=(Style)FindResource("Symbol"),
+                Stroke=(Brush)FindResource("ActiveSignal"), Margin=new Thickness(0,0,10,0)
+            });
+            entry.Children.Add(stack);
+            Games.Items.Add(new ListBoxItem {Content=entry,Tag=game,ToolTip=game.Path,Padding=new Thickness(10,10,10,10)});
         }
-        Storage.Text=$"History   {bytes/1024d:0.#} / 512 KiB";
+        Storage.Text=$"History    {bytes/1024d:0.#} KiB";
         Storage.ToolTip="Up to 64 games and 12 sessions per game. Separate CSV exports are excluded.";
         if(games.Count>0) Games.SelectedIndex=Math.Max(0,games.FindIndex(g=>g.Path.Equals(focus,StringComparison.OrdinalIgnoreCase)));
         else ShowGame();
@@ -51,10 +57,12 @@ public partial class Library : UserControl
         EmptyTitle.Text=game==null ? "Your game library" : "Record your first session";
         EmptyCopy.Text=game==null ? "Add a game to see its FPS history and the limit Auto would choose. Your session summaries stay on this PC." :
             "Open the game and choose Measure for an estimate, or use Auto to record its actual decisions.";
-        GetStarted.Content=game==null ? "＋   Add a game" : "Import CSV…";
+        GetStarted.Content=game==null ? "Add a game" : "Import CSV…";
         Runs.Items.Clear();
         if(game==null) return;
         GameTitle.Text=game.Name;
+        GameTitle.ToolTip=game.Name;
+        RunCount.Text=$"{game.Runs.Count} of 12 saved";
         GamePath.Text=Path.GetFileName(game.Path);
         GamePath.ToolTip=game.Path;
         foreach(var session in game.Runs)
@@ -88,7 +96,7 @@ public partial class Library : UserControl
         TimelineLabel.Text=$"{r.Frames:N0} intervals   ·   {r.Hertz:0.##} Hz   ·   {r.Duration}";
         Decision.Text=r.Decisions.Length>0 ? "Auto   "+string.Join("  →  ",r.Decisions)+" FPS" :
             r.Target<=0 ? "At least two seconds of source data and a known refresh rate are needed." :
-            $"Estimated from measured input at {r.Hertz:0.##} Hz. Existing limits can affect this result.";
+            "Estimated from this session. Existing FPS limits can affect the result.";
         AutoInfo.ToolTip=Decision.ToolTip=r.Decisions.Length>0 ? "Last eight actual target changes, ending with the final Auto target." :
             "Estimated final target using up to 120 seconds of observed input. Capture faults are unknown.";
         Chart.Run=r;
@@ -104,7 +112,7 @@ public class TrendGraph : FrameworkElement
     {
         if(Run is not {Trend.Length:>0} r || ActualWidth<55 || ActualHeight<24) return;
         var line=new SolidColorBrush(Color.FromRgb(76,225,180));
-        var grid=new Pen(new SolidColorBrush(Color.FromRgb(54,59,60)),1);
+        var grid=new Pen(new SolidColorBrush(Color.FromRgb(45,54,61)),1);
         double high=Math.Max(10,Math.Ceiling(r.Trend.Max()*1.08/10)*10);
         double w=ActualWidth-42,h=ActualHeight-16;
         for(int i=0;i<=2;i++)
@@ -131,7 +139,7 @@ public class TrendGraph : FrameworkElement
             }
             f.LineTo(new(39+w,8+h),false,false);
         }
-        dc.DrawGeometry(new LinearGradientBrush(Color.FromArgb(65,61,220,170),Color.FromArgb(5,61,220,170),90),null,fill);
+        dc.DrawGeometry(new LinearGradientBrush(Color.FromArgb(58,61,220,170),Color.FromArgb(5,61,220,170),90),null,fill);
         dc.DrawGeometry(null,new Pen(line,2){LineJoin=PenLineJoin.Round},curve);
     }
 }

@@ -1,118 +1,79 @@
-<UserControl x:Class="FrameAtTime.Library" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:FrameAtTime" Foreground="#F4F5F5" FontSize="14">
+<UserControl x:Class="FrameAtTime.Library" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:FrameAtTime" Foreground="{StaticResource Ink}" FontSize="14">
   <UserControl.Resources>
-    <Style TargetType="ScrollBar">
-      <Setter Property="Width" Value="9"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="ScrollBar">
-            <Track x:Name="PART_Track" IsDirectionReversed="True" Orientation="Vertical" Margin="3,2,0,2">
-              <Track.Thumb>
-                <Thumb>
-                  <Thumb.Template>
-                    <ControlTemplate TargetType="Thumb">
-                      <Border CornerRadius="3" Background="#545C59"/>
-                    </ControlTemplate>
-                  </Thumb.Template>
-                </Thumb>
-              </Track.Thumb>
-            </Track>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-    <Style x:Key="Small" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-      <Setter Property="Height" Value="34"/><Setter Property="FontSize" Value="13"/>
-    </Style>
-    <Style x:Key="CaptionText" TargetType="TextBlock">
-      <Setter Property="Foreground" Value="#A3ACA9"/><Setter Property="FontSize" Value="13"/>
-    </Style>
-    <Style TargetType="ListBox">
-      <Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/>
-      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
-    </Style>
-    <Style TargetType="ListBoxItem">
-      <Setter Property="Foreground" Value="#ECEFEE"/>
-      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="ListBoxItem">
-            <Border x:Name="body" Background="Transparent" BorderThickness="1" CornerRadius="7" Margin="0,2" Padding="10,8">
-              <ContentPresenter/>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="body" Property="Background" Value="#343635"/></Trigger>
-              <Trigger Property="IsSelected" Value="True"><Setter TargetName="body" Property="Background" Value="#203D36"/><Setter TargetName="body" Property="BorderBrush" Value="#345D52"/></Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
+    <Style x:Key="Value" TargetType="TextBlock">
+      <Setter Property="FontWeight" Value="SemiBold"/><Setter Property="FontSize" Value="25"/><Setter Property="Margin" Value="0,3,0,0"/>
     </Style>
   </UserControl.Resources>
-  <Grid Background="#191A1B">
-    <Grid.ColumnDefinitions><ColumnDefinition Width="222"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-    <Border Background="#222324" BorderBrush="#303233" BorderThickness="0,1,1,0" Padding="14,17,14,14">
+  <Grid Background="{StaticResource Base}">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="218"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+    <Border Background="#15191D" BorderBrush="#262D33" BorderThickness="0,0,1,0" Padding="12,16,12,13">
       <DockPanel>
-        <DockPanel DockPanel.Dock="Top" Margin="4,0,0,12">
-          <Button Name="Add" DockPanel.Dock="Right" Style="{StaticResource Small}" Width="38" Content="＋" ToolTip="Add a game"/>
-          <TextBlock Text="Games" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
+        <DockPanel DockPanel.Dock="Top" Margin="10,0,0,12">
+          <Button Name="Add" DockPanel.Dock="Right" Style="{StaticResource Ghost}" Width="34" Height="32" Tag="{StaticResource Plus}" ToolTip="Add a game" AutomationProperties.Name="Add game"/>
+          <TextBlock Text="Library" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
         </DockPanel>
         <StackPanel DockPanel.Dock="Bottom">
-          <TextBlock Name="Storage" Style="{StaticResource CaptionText}" Margin="4,6,0,12" FontSize="12"/>
-          <Button Name="OpenMeter" Style="{StaticResource Small}" Content="Open meter" Margin="0,0,0,8"/>
-          <Button Name="Options" Style="{StaticResource Small}" Content="Menu   ☰"/>
+          <TextBlock Name="Storage" Style="{StaticResource CaptionText}" Margin="11,10,0,14" FontSize="12"/>
+          <Border Height="1" Background="{StaticResource BorderBrush}" Margin="8,0,8,8"/>
+          <Button Name="OpenMeter" Style="{StaticResource Nav}" Tag="{StaticResource Pulse}" Content="Open meter"/>
+          <Button Name="Options" Style="{StaticResource Nav}" Tag="{StaticResource Sliders}" Content="Menu"/>
         </StackPanel>
         <ListBox Name="Games" SelectionChanged="SelectGame"/>
       </DockPanel>
     </Border>
-    <Grid Grid.Column="1" Margin="24,18,24,15">
+    <Grid Grid.Column="1" Margin="24,18,24,12">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <DockPanel x:Name="GameHeading">
-        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
-          <Button x:Name="MeasureButton" Content="Measure" Width="84" Style="{StaticResource Small}" ToolTip="Track this running game with PresentMon. Windows may request permission."/>
-          <Button Name="Enable" Content="Use Auto" Width="89" Style="{StaticResource Small}" Margin="8,0,0,0" Foreground="{StaticResource ActiveSignal}" BorderBrush="#356655" Background="#213A33"/>
-          <Button Name="More" Content="•••" Width="36" Margin="8,0,0,0" Style="{StaticResource Small}" ToolTip="Game actions"/>
+        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" Margin="10,0,0,0">
+          <Button x:Name="MeasureButton" Tag="{StaticResource Pulse}" Content="Measure" Width="102" ToolTip="Measure displayed FPS with PresentMon. Windows may request permission."/>
+          <Button Name="Enable" Tag="{StaticResource Play}" Content="Use Auto" Width="103" Style="{StaticResource Primary}" Margin="8,0,0,0" ToolTip="Start automatic pacing for this game"/>
+          <Button Name="More" Width="36" Margin="8,0,0,0" Style="{StaticResource Ghost}" ToolTip="Game actions" AutomationProperties.Name="Game actions">
+            <Path Stroke="#D1D9DC" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M1 1 h0.1 M7 1 h0.1 M13 1 h0.1"/>
+          </Button>
         </StackPanel>
         <StackPanel VerticalAlignment="Center">
-          <TextBlock Name="GameTitle" FontSize="23" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-          <TextBlock Name="GamePath" Style="{StaticResource CaptionText}" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/>
+          <TextBlock Name="GameTitle" FontSize="24" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+          <TextBlock Name="GamePath" Style="{StaticResource CaptionText}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
         </StackPanel>
       </DockPanel>
-      <Grid Name="Dashboard" Grid.Row="1" Margin="0,19,0,0">
-        <Grid.RowDefinitions>
-          <RowDefinition Height="80"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="130"/>
-        </Grid.RowDefinitions>
-        <Border Background="#232526" CornerRadius="10">
-          <UniformGrid Columns="3">
-            <StackPanel Margin="16,12"><TextBlock Style="{StaticResource CaptionText}" Text="Average FPS"/><TextBlock Name="Average" FontSize="24" FontWeight="SemiBold" Margin="0,4,0,0"/></StackPanel>
-            <StackPanel Margin="12,12" ToolTip="99% of displayed intervals are at or below this value. Rounded to 0.25 ms."><TextBlock Style="{StaticResource CaptionText}" Text="P99 frame time"/><TextBlock Name="P99" FontSize="24" FontWeight="SemiBold" Margin="0,4,0,0"/></StackPanel>
-            <StackPanel Name="AutoInfo" Margin="12,12"><TextBlock Name="AutoTitle" Style="{StaticResource CaptionText}"/><TextBlock Name="AutoValue" FontSize="24" Foreground="{StaticResource ActiveSignal}" FontWeight="SemiBold" Margin="0,4,0,0"/></StackPanel>
-          </UniformGrid>
-        </Border>
-        <Border Grid.Row="1" CornerRadius="10" Background="#232526" Margin="0,11,0,1" Padding="15,11">
+      <Grid Name="Dashboard" Grid.Row="1" Margin="0,18,0,0">
+        <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height=".53*" MinHeight="104"/></Grid.RowDefinitions>
+        <Border Background="{StaticResource Panel}" CornerRadius="13" BorderThickness="1" BorderBrush="#272F36" Padding="18,14,18,12">
           <DockPanel>
-            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,5">
-              <TextBlock Name="TimelineLabel" DockPanel.Dock="Right" Style="{StaticResource CaptionText}"/>
-              <TextBlock Text="Displayed FPS" FontWeight="SemiBold"/>
+            <UniformGrid DockPanel.Dock="Top" Columns="3" Margin="0,0,0,14">
+              <StackPanel><TextBlock Style="{StaticResource CaptionText}" Text="Average FPS"/><TextBlock Name="Average" Style="{StaticResource Value}"/></StackPanel>
+              <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1,0,1,0" Padding="19,0" ToolTip="99% of displayed intervals are at or below this value. Rounded to 0.25 ms.">
+                <StackPanel><TextBlock Style="{StaticResource CaptionText}" Text="P99 frame time"/><TextBlock Name="P99" Style="{StaticResource Value}"/></StackPanel>
+              </Border>
+              <StackPanel Name="AutoInfo" Margin="20,0,0,0"><TextBlock Name="AutoTitle" Style="{StaticResource CaptionText}"/><TextBlock Name="AutoValue" Foreground="{StaticResource ActiveSignal}" Style="{StaticResource Value}"/></StackPanel>
+            </UniformGrid>
+            <Border Height="1" DockPanel.Dock="Top" Background="{StaticResource BorderBrush}"/>
+            <DockPanel DockPanel.Dock="Top" Margin="0,12,0,7">
+              <TextBlock Name="TimelineLabel" DockPanel.Dock="Right" Style="{StaticResource CaptionText}" FontSize="12" VerticalAlignment="Center"/>
+              <TextBlock Text="Displayed FPS" FontWeight="SemiBold" FontSize="13"/>
             </DockPanel>
-            <TextBlock DockPanel.Dock="Bottom" Name="Decision" Foreground="#BECAC7" FontSize="13" Margin="0,6,0,0" TextTrimming="CharacterEllipsis"/>
+            <TextBlock DockPanel.Dock="Bottom" Name="Decision" Style="{StaticResource CaptionText}" FontSize="12" Margin="0,9,0,0" TextTrimming="CharacterEllipsis"/>
             <local:TrendGraph x:Name="Chart"/>
           </DockPanel>
         </Border>
-        <DockPanel Grid.Row="2" Margin="0,13,0,4">
-          <TextBlock DockPanel.Dock="Right" Style="{StaticResource CaptionText}" Text="Select a session to inspect" VerticalAlignment="Center"/>
+        <DockPanel Grid.Row="1" Margin="0,17,0,7">
+          <TextBlock Name="RunCount" DockPanel.Dock="Right" Style="{StaticResource CaptionText}" VerticalAlignment="Center"/>
           <TextBlock Text="Recent sessions" FontWeight="SemiBold" FontSize="16"/>
         </DockPanel>
-        <ListBox Grid.Row="3" Name="Runs" SelectionChanged="SelectRun"/>
+        <ListBox Grid.Row="2" Name="Runs" SelectionChanged="SelectRun"/>
       </Grid>
       <StackPanel Name="Empty" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center">
-        <Border Height="66" Width="66" Background="#1C3831" CornerRadius="20">
-          <Path Data="M0 17H10L16 3L24 32L31 17H42" StrokeThickness="3" Stroke="{StaticResource ActiveSignal}" StrokeLineJoin="Round" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+        <Border Height="72" Width="72" Background="{StaticResource Tint}" CornerRadius="22">
+          <Viewbox Width="34" Height="34"><Path Data="{StaticResource Game}" Style="{StaticResource Symbol}" Stroke="{StaticResource ActiveSignal}"/></Viewbox>
         </Border>
-        <TextBlock Name="EmptyTitle" FontSize="23" FontWeight="SemiBold" Margin="0,19,0,8" TextAlignment="Center"/>
-        <TextBlock Name="EmptyCopy" Foreground="#B3BCB9" FontSize="14" TextAlignment="Center" LineHeight="22" TextWrapping="Wrap" MaxWidth="420"/>
-        <Button Name="GetStarted" Foreground="{StaticResource ActiveSignal}" BorderBrush="#356655" Background="#213A33" FontSize="15" Margin="0,21,0,0" Height="40" Width="158"/>
+        <TextBlock Name="EmptyTitle" FontSize="23" FontWeight="SemiBold" Margin="0,18,0,8" TextAlignment="Center"/>
+        <TextBlock Name="EmptyCopy" Foreground="{StaticResource Muted}" FontSize="14" TextAlignment="Center" LineHeight="22" TextWrapping="Wrap" MaxWidth="375"/>
+        <Button Name="GetStarted" Style="{StaticResource Primary}" Margin="0,22,0,0" Height="39" Width="150"/>
       </StackPanel>
-      <TextBlock Grid.Row="2" Name="Notice" FontSize="12" Foreground="#989F9E" Margin="0,9,0,0" TextTrimming="CharacterEllipsis" Text="Minimize or close to keep running in the system tray."/>
+      <DockPanel Grid.Row="2" Margin="0,11,0,0">
+        <TextBlock Name="KeyHint" DockPanel.Dock="Right" Foreground="#B8C8CF" FontSize="12" Margin="10,0,0,0"/>
+        <TextBlock Name="Notice" Style="{StaticResource CaptionText}" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+      </DockPanel>
     </Grid>
   </Grid>
 </UserControl>

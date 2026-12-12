@@ -28,7 +28,14 @@ These graphs replay two Assetto Corsa runs on a 120 Hz display. The steadier run
 
 ![Frame At Time home with five Assetto Corsa sessions](docs/home.png)
 
-The app opens on your game library. Use **+** to register an executable, then **Measure** to track a running game with PresentMon or **Use Auto** to pace its window. Windows may request permission for tracking. Adding a game alone starts no capture.
+Use **+** to register the game executable that renders the frames. While Frame At Time is idle, the meter follows the foreground window of registered games, even from the tray. It uses Windows Graphics Capture timestamps. The meter shows the capture rate, which can differ from rendered or displayed FPS. No images or history are saved by this preview. Windows may show a capture border. Disable it in **Menu → Show meter in games** or the tray. This preference persists.
+
+| Shortcut | With a registered game in focus |
+| --- | --- |
+| **Ctrl + Alt + L** | Toggle Auto for the active window. Auto paces a captured copy and leaves the game's own rendering and driver settings unchanged. |
+| **Ctrl + Alt + F** | Hide or show the overlay. |
+
+Use windowed SDR with V-Sync. Capture can add latency and GPU load. Use **Measure** for a session with displayed FPS from PresentMon (Windows may request permission) or **Use Auto** for a paced session. Only the primary instance starts automatic metering. A busy shortcut is indicated in the library.
 
 Select a session to see its FPS trend, average displayed FPS and 99th percentile frame time. **Auto applied** shows the actual final target and up to eight recent decisions. **Auto estimate** replays up to 120 seconds of source rates through the same controller. Existing caps, missing capture feedback and a different display can change the result. Use **••• → Import PresentMon CSV** to add an older v1 capture that matches the executable name. Imports use the current monitor refresh rate.
 
@@ -40,9 +47,9 @@ Local history is limited to **512 KiB**, 64 games and 12 sessions per game. Only
 
 | Goal | Control | What changes |
 | --- | --- | --- |
-| Try it without a game | **Menu → Direct3D 11 test** | Runs a local moving scene. Change the target while it runs. |
+| Try it without a game | **Menu → Tests and tools → Direct3D 11 test** | Runs a local moving scene. Change the target while it runs. |
 | Adjust automatically | **Auto FPS** | Paces a visible copy of a selected window. The game keeps rendering independently. |
-| Set a persistent game limit | **Four squares → select game → Apply** | Saves an NVIDIA driver profile. Restart the game to pick up the setting. |
+| Set a persistent game limit | **Select game → Game profile → Apply** | Saves an NVIDIA driver profile. Restart the game to pick up the setting. |
 | Inspect frame delivery | **Measure** or **Replay CSV** | Measures a selected process with PresentMon or replays a capture. |
 | Pace a game you develop | [C++ integration](#engine-integration) | Controls the render loop directly before Present. |
 
@@ -67,7 +74,7 @@ cd FrameAtTime
 .\out\FrameAtTime.exe
 ```
 
-The build runs the deterministic tests. Keep the files in `out` together. A second PC needs the .NET 8 Desktop Runtime x64. Select **Open meter** to try the local CPU clock. Open **Direct3D 11 test** to see the graph respond to a change from 120 to 60 FPS.
+The build runs the deterministic tests. Keep the files in `out` together. A second PC needs the .NET 8 Desktop Runtime x64. Select **Menu → Tests and tools → Local timing test** to try the local CPU clock. Open **Direct3D 11 test** to see the graph respond to a change from 120 to 60 FPS.
 
 <p align="center">
   <img src="docs/overlay-change.png" alt="Overlay showing a change from 120 to 60 FPS, with the transition marked in yellow">
@@ -126,6 +133,6 @@ Tags like `v0.4.0-rc.1` create prereleases. The workflow also accepts `-alpha.1`
 
 ## Testing and license
 
-Run `.\out\tests\Tests.exe auto` on a 120 Hz display to exercise the live D3D11 rate changes with the overlay visible. The [test guide](README.es.md#compilación-y-pruebas) covers additional GPU tests and offline analysis. Please include the display refresh rate, pacing mode and steps to reproduce when [reporting a problem](https://github.com/DanielD2G/FrameAtTime/issues).
+Run `.\out\tests\Tests.exe games` to test foreground detection, the tray, overlay and limiter shortcuts with a D3D11 window. Run `.\out\tests\Tests.exe auto` on a 120 Hz display to exercise the live D3D11 rate changes with the overlay visible. The [test guide](README.es.md#compilación-y-pruebas) covers additional GPU tests and offline analysis. Please include the display refresh rate, pacing mode and steps to reproduce when [reporting a problem](https://github.com/DanielD2G/FrameAtTime/issues).
 
 Frame At Time is distributed under the [MIT License](LICENSE). [Velopack](docs/Velopack-LICENSE.txt), [PresentMon](docs/PresentMon-LICENSE.txt) and the optional NVIDIA Streamline components retain their respective licenses.

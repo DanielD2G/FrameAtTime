@@ -11,8 +11,7 @@ public partial class WarpWindow : Window
     bool cursor;
     void SwitchInput(object sender,RoutedEventArgs args)
     {
-        cursor=!cursor;
-        MouseMode.Content=cursor?"Cursor in window   ›":"Relative mouse   ›";
+        cursor=MouseMode.IsChecked==true;
         Units.Text=cursor?"Cursor pixels per full turn":"Mouse counts per full turn";
     }
     internal WarpWindow(string title)

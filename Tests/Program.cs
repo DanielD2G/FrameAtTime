@@ -1,5 +1,6 @@
 using FrameAtTime;
 
+if (args is ["games"]) return UiTest.Run(games:true);
 if (args is ["home"]) return UiTest.Run(home:true);
 if (args is ["history-import",var game,var hz,.. var files]) return HistoryTest.Import(game,hz,files);
 if (args is ["update",var folder,var version]) return await UpdateTest.Run(folder,version);

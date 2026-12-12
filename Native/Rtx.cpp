@@ -10,6 +10,7 @@
 #include <string_view>
 #include <algorithm>
 #include "RtxScene.h"
+#include "SceneWindow.hpp"
 
 using namespace frame_at_time;
 using Microsoft::WRL::ComPtr;
@@ -157,13 +158,12 @@ public:
         check(device->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&fence)));
         done=CreateEventW(nullptr,FALSE,FALSE,nullptr);
         if(!done) throw std::runtime_error("Fence event failed");
-        RECT frame{0,0,width,height},area{};
-        const DWORD style=WS_CAPTION|WS_SYSMENU|WS_CLIPCHILDREN;
-        AdjustWindowRect(&frame,style,FALSE);
+        RECT area{};
         SystemParametersInfoW(SPI_GETWORKAREA,0,&area,0);
-        window=CreateWindowExW(0,L"STATIC",L"Frame At Time    /    RTX   ·   Starting…",style,
-            std::max(area.left,area.right-frame.right-32),std::max(area.top,area.bottom-frame.bottom-64),
-            frame.right-frame.left,frame.bottom-frame.top,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+        constexpr int outerHeight=static_cast<int>(height)+headerHeight;
+        window=sceneWindow(0,L"Frame At Time    /    RTX",
+            std::max(area.left,area.right-static_cast<int>(width)-32),std::max(area.top,area.bottom-outerHeight-64),
+            width,outerHeight);
         if(!window) throw std::runtime_error("Window creation failed");
         DXGI_SWAP_CHAIN_DESC1 desc{};
         desc.Width=width; desc.Height=height; desc.Format=colorFormat;

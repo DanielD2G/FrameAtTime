@@ -1,0 +1,52 @@
+<Window x:Class="FrameAtTime.FilePicker" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Style="{StaticResource Dialog}" WindowStartupLocation="CenterOwner" Width="690" AllowDrop="True" Drop="FileDrop" PreviewKeyDown="Keys">
+  <DockPanel>
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+      <Button Width="36" Name="Up" Click="ParentFolder" Margin="0,0,8,0" ToolTip="Parent folder (Alt + Up)" AutomationProperties.Name="Parent folder">
+        <Path Style="{StaticResource Symbol}" Data="M2 8L9 1L16 8 M9 1V16"/>
+      </Button>
+      <Button Width="50" Content="Go" DockPanel.Dock="Right" Margin="8,0,0,0" Click="Go"/>
+      <TextBox Name="Location" KeyDown="LocationKey" AutomationProperties.Name="Folder or file path" ToolTip="Paste a folder or file path and press Enter"/>
+    </DockPanel>
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,15,0,0">
+      <Button Name="Accept" Style="{StaticResource Primary}" DockPanel.Dock="Right" Content="Open" Width="90" Click="OpenSelection"/>
+      <Button IsCancel="True" DockPanel.Dock="Right" Content="Cancel" Width="80" Margin="6,0,8,0"/>
+      <TextBlock Name="Note" TextWrapping="Wrap" VerticalAlignment="Center" Style="{StaticResource CaptionText}"/>
+    </DockPanel>
+    <Grid Height="300">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition/></Grid.ColumnDefinitions>
+      <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,0,10,0"><StackPanel Name="Places"/></ScrollViewer>
+      <Border Grid.Column="1" Background="{StaticResource Base}" CornerRadius="9" Padding="6">
+        <DockPanel>
+          <Grid DockPanel.Dock="Top" Margin="0,0,0,4">
+            <TextBox Name="Filter" TextChanged="FilterChanged" AutomationProperties.Name="Filter files" Height="32"/>
+            <TextBlock Text="Filter this folder" Margin="11,0" VerticalAlignment="Center" IsHitTestVisible="False">
+              <TextBlock.Style>
+                <Style TargetType="TextBlock" BasedOn="{StaticResource CaptionText}">
+                  <Setter Property="Visibility" Value="Collapsed"/>
+                  <Style.Triggers><DataTrigger Binding="{Binding Text,ElementName=Filter}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+                </Style>
+              </TextBlock.Style>
+            </TextBlock>
+          </Grid>
+          <ListBox Name="Entries" MouseDoubleClick="OpenSelection" KeyDown="EntryKey" SelectionChanged="Selected">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <DockPanel>
+                  <Path Name="Icon" Style="{StaticResource Symbol}" Stroke="{StaticResource Muted}" Data="{StaticResource FileIcon}" Margin="0,0,9,0"/>
+                  <TextBlock Text="{Binding Name}" FontSize="13" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding FullName}"/>
+                </DockPanel>
+                <DataTemplate.Triggers>
+                  <DataTrigger Binding="{Binding Folder}" Value="True">
+                    <Setter TargetName="Icon" Property="Data" Value="{StaticResource Folder}"/>
+                    <Setter TargetName="Icon" Property="Stroke" Value="{StaticResource ActiveSignal}"/>
+                  </DataTrigger>
+                </DataTemplate.Triggers>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+      </Border>
+    </Grid>
+  </DockPanel>
+</Window>

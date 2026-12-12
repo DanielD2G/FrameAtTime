@@ -63,7 +63,7 @@ public partial class RtxWindow : Window
     internal RtxWindow(string name):this(0,new RtxOptions())
     {
         profile=true;
-        Title=Heading.Text="DLSS driver settings";
+        Title="DLSS driver settings";
         Subtitle.Text=name;
         ReflexLabel.Visibility=Latency.Visibility=Visibility.Collapsed;
         ReflexRow.Height=new GridLength(0);
@@ -80,8 +80,8 @@ public partial class RtxWindow : Window
     {
         if(profile)
         {
-            Quality.Content=new[]{"Original","Quality","DLAA","Balanced","Performance"}[Options.Quality]+"    ›";
-            Generation.Content=(Options.Factor==1?"Original":$"{Options.Factor}×")+"    ›";
+            Quality.Content=new[]{"Original","Quality","DLAA","Balanced","Performance"}[Options.Quality]+"    ⌄";
+            Generation.Content=(Options.Factor==1?"Original":$"{Options.Factor}×")+"    ⌄";
             bool restore=Options.Quality==0 && Options.Factor==1;
             Run.IsEnabled=!restore || DlssProfiles.Managed(Subtitle.Text);
             Run.Content=restore?"Restore original DLSS settings":"Save game profile";
@@ -89,17 +89,21 @@ public partial class RtxWindow : Window
             Explanation.Text="Enable the corresponding feature in the game and restart after saving. Original restores the setting saved before your first change.";
             return;
         }
-        Quality.Content=Options.Label+"    ›";
-        Latency.Content=(Options.Boost?"On + Boost":"On")+"    ›";
-        Generation.Content=(Options.Factor==1?"Off":$"{Options.Factor}×")+"    ›";
+        Quality.Content=Options.Label+"    ⌄";
+        Latency.IsChecked=Options.Boost;
+        Generation.Content=(Options.Factor==1?"Off":$"{Options.Factor}×")+"    ⌄";
         Run.IsEnabled=RtxOptions.Installed;
         Summary.Text=Run.IsEnabled ? $"Render {fps} FPS   ·   Requested output {fps*Options.Factor} FPS" : "RTX package missing";
         Explanation.Text=!Run.IsEnabled ? "Install the optional NVIDIA runtime. See README for setup." :
             "Runs our own scene. Apply changes the FPS limit. The graph tracks rendered frames." +
             (Options.Factor>1 ? " Keep the scene focused. For a 120 Hz display, try "+(120/Options.Factor)+" FPS with this multiplier." : "");
     }
-    void CycleQuality(object sender,RoutedEventArgs args) { Options=Options with {Quality=(Options.Quality+1)%(profile?5:3)}; UpdateLabels(); }
-    void CycleBoost(object sender,RoutedEventArgs args) { Options=Options with {Boost=!Options.Boost}; UpdateLabels(); }
-    void CycleFrames(object sender,RoutedEventArgs args) { Options=Options with {Factor=Options.Factor%6+1}; UpdateLabels(); }
+    void PickQuality(object sender,RoutedEventArgs args) =>
+        MainWindow.Choose(Quality,profile?["Original","Quality","DLAA","Balanced","Performance"]:["DLSS Quality","DLAA","Native"],
+            Options.Quality,i=>{ Options=Options with {Quality=i}; UpdateLabels(); });
+    void ToggleBoost(object sender,RoutedEventArgs args) { Options=Options with {Boost=Latency.IsChecked==true}; UpdateLabels(); }
+    void PickFrames(object sender,RoutedEventArgs args) =>
+        MainWindow.Choose(Generation,[profile?"Original":"Off","2×","3×","4×","5×","6×"],Options.Factor-1,
+            i=>{ Options=Options with {Factor=i+1}; UpdateLabels(); });
     void Start(object sender,RoutedEventArgs args) => DialogResult=true;
 }

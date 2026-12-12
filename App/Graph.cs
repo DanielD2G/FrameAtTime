@@ -20,12 +20,12 @@ internal sealed class Stability
 
 public sealed class Graph : FrameworkElement
 {
-    static readonly Brush Surface = new SolidColorBrush(Color.FromRgb(45,45,45));
+    static readonly Brush Surface = new SolidColorBrush(Color.FromRgb(25,29,33));
     static readonly Brush Fill = new SolidColorBrush(Color.FromArgb(41,0,190,142));
-    static readonly Pen GridLine = new(new SolidColorBrush(Color.FromRgb(72,72,72)),1);
-    static readonly Pen Trace = new(new SolidColorBrush(Color.FromRgb(0,201,153)),2);
+    static readonly Pen GridLine = new(new SolidColorBrush(Color.FromRgb(43,51,57)),1);
+    static readonly Pen Trace = new(new SolidColorBrush(Color.FromRgb(84,230,188)),2);
     static readonly Pen Unsteady = new(new SolidColorBrush(Color.FromRgb(158,158,158)),2);
-    static readonly Brush Neutral = new SolidColorBrush(Color.FromRgb(55,55,55));
+    static readonly Brush Neutral = new SolidColorBrush(Color.FromRgb(49,56,62));
     readonly Stability state = new();
     internal bool Stable => state.Stable;
     internal void Fault() { state.Fault(); InvalidateVisual(); }
@@ -109,7 +109,7 @@ public sealed class Graph : FrameworkElement
             dc.DrawText(message, new(16,(h-message.Height)/2));
         }
         dc.Pop();
-        dc.DrawRoundedRectangle(null, new Pen(new SolidColorBrush(Color.FromRgb(56,56,56)),1),
+        dc.DrawRoundedRectangle(null, new Pen(new SolidColorBrush(Color.FromRgb(47,54,60)),1),
             new Rect(.5,.5,w-1,h-1),10,10);
     }
 }

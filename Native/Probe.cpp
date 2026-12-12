@@ -21,6 +21,7 @@ static void check(HRESULT hr) {
 }
 
 #include "LateWarp.hpp"
+#include "SceneWindow.hpp"
 
 class Scene {
     LateWarp warp;
@@ -36,10 +37,9 @@ public:
         const int w = late ? 848 : 480, h = late ? 330 : 132;
         RECT work{};
         SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
-        window = CreateWindowExW(source ? 0 : WS_EX_TOOLWINDOW, L"STATIC",
+        window = sceneWindow(source ? 0 : WS_EX_TOOLWINDOW,
             late ? L"Frame At Time   /   Original (left)    ·    Late yaw + pitch (right)    /    Move the pointer across the view" : L"Frame At Time   /   D3D11",
-            WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN, work.right - w - 32, work.bottom - h - 48,
-            w, h, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+            work.right - w - 32, work.bottom - h - 48, w, h);
         if (!window) std::exit(3);
         ComPtr<ID3D11Device> device;
         ComPtr<ID3D11DeviceContext> base;

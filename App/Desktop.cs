@@ -1,4 +1,8 @@
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
+using System.Runtime.InteropServices;
 using Forms = System.Windows.Forms;
 
 namespace FrameAtTime;
@@ -25,28 +29,52 @@ public partial class MainWindow
                 (_,_)=>Dispatcher.BeginInvoke(()=>Restore(true)),null,Timeout.Infinite,false);
         }
         CreateTray();
+        if(!separate) StartWatcher();
         return true;
+    }
+
+    ContextMenu? trayMenu;
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(nint window);
+
+    ContextMenu TrayMenu()
+    {
+        var menu=new ContextMenu {Placement=PlacementMode.MousePoint};
+        Item(menu,"Open library",()=>Restore(true),"LibraryIcon");
+        if(mode!=Mode.Idle)
+        {
+            Item(menu,"Show meter",()=>{ Restore(false); OpenMeter(); },"Pulse");
+            if(quickWindow==0) Item(menu,Hud.IsVisible?"Hide overlay":"Show overlay",ToggleOverlay,"Screen",HasShortcut?"Ctrl + Alt + F":"Busy");
+            Item(menu,"Stop session",()=>EndOutput("Session stopped"),"Power");
+        }
+        else Switch(menu,"Show meter in games",meterEnabled,()=>SetMeter(!meterEnabled),"Pulse");
+        menu.Items.Add(new Separator());
+        Item(menu,updates?.Pending==true?"Exit and update":"Exit Frame At Time",Quit,"Power");
+        return menu;
+    }
+
+    internal ContextMenu OpenTrayMenu()
+    {
+        if(trayMenu!=null) trayMenu.IsOpen=false;
+        var menu=trayMenu=TrayMenu();
+        menu.Opened+=(_,_)=>{
+            if(PresentationSource.FromVisual(menu) is HwndSource source) SetForegroundWindow(source.Handle);
+        };
+        menu.Closed+=(_,_)=>{ if(trayMenu==menu) trayMenu=null; };
+        menu.IsOpen=true;
+        return menu;
     }
 
     internal void CreateTray()
     {
-        var context=new Forms.ContextMenuStrip();
-        context.Items.Add("Open library",null,(_,_)=>Restore(true));
-        context.Items.Add("Show meter",null,(_,_)=>{ Restore(false); OpenMeter(); });
-        var overlay=context.Items.Add("Toggle overlay",null,(_,_)=>ToggleOverlay());
-        var stop=context.Items.Add("Stop session",null,(_,_)=>EndOutput("Session stopped"));
-        context.Items.Add(new Forms.ToolStripSeparator());
-        var quit=context.Items.Add("Exit Frame At Time",null,(_,_)=>Quit());
-        context.Opening+=(_,_)=>{
-            overlay.Enabled=mode!=Mode.Idle;
-            stop.Enabled=mode!=Mode.Idle;
-            quit.Text=updates?.Pending==true?"Exit and update":"Exit Frame At Time";
-        };
         tray=new Forms.NotifyIcon {
             Icon=System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? System.Drawing.SystemIcons.Application,
-            Text="Frame At Time", ContextMenuStrip=context, Visible=true
+            Text="Frame At Time", Visible=true
         };
-        tray.MouseClick+=(_,e)=>{ if(e.Button==Forms.MouseButtons.Left) Restore(false); };
+        tray.MouseClick+=(_,e)=>{
+            if(!IsEnabled || exiting) return;
+            if(e.Button==Forms.MouseButtons.Left) Restore(false);
+            else if(e.Button==Forms.MouseButtons.Right) OpenTrayMenu();
+        };
         StateChanged+=(_,_)=> {
             if(WindowState==WindowState.Minimized)
                 Dispatcher.BeginInvoke(()=>{ if(!exiting && WindowState==WindowState.Minimized) ToTray(); });
@@ -58,19 +86,20 @@ public partial class MainWindow
             tray.Visible=false;
             tray.Icon?.Dispose();
             tray.Dispose();
-            context.Dispose();
+            if(trayMenu!=null) trayMenu.IsOpen=false;
         };
     }
 
     internal void ToTray()
     {
-        if(mode==Mode.Clock && !Hud.IsVisible) { Stop(); timer.Stop(); }
+        if(mode==Mode.Clock && !Hud.IsVisible) ShowHome();
         Hide();
     }
 
     internal void Restore(bool home)
     {
-        if(exiting) return;
+        if(exiting || !IsEnabled) return;
+        if(trayMenu!=null) trayMenu.IsOpen=false;
         Show();
         if(WindowState==WindowState.Minimized) WindowState=WindowState.Normal;
         if(home || Home.Visibility==Visibility.Visible) ShowHome();

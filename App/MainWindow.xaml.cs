@@ -10,7 +10,6 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
-using Microsoft.Win32;
 
 namespace FrameAtTime;
 
@@ -24,6 +23,7 @@ public partial class MainWindow : Window
     ConcurrentQueue<Sample> buffer = new();
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     int fps = 120;
+    int? pendingRate;
     string exe = "", profile = "";
     uint apps;
     int processId;
@@ -53,12 +53,13 @@ public partial class MainWindow : Window
         SourceInitialized += (_,_) =>
         {
             hwnd = new WindowInteropHelper(this).Handle;
+            limitKey=Overlay.RegisterHotKey(hwnd,LimitId,0x4003,0x4C);
             HasShortcut = Overlay.RegisterHotKey(hwnd, OverlayId, 0x4003, 0x46);
             if (!HasShortcut) Hud.Shortcut.Text = "Shortcut busy";
             HwndSource.FromHwnd(hwnd).AddHook(HandleKey);
         };
         Loaded += (_,_) => ShowHome();
-        Closed += (_,_) => { timer.Stop(); Stop(); Hud.Close(); if (HasShortcut) Overlay.UnregisterHotKey(hwnd,OverlayId); };
+        Closed += (_,_) => { watch.Stop(); if(limitKey) Overlay.UnregisterHotKey(hwnd,LimitId); timer.Stop(); Stop(); Hud.Close(); if (HasShortcut) Overlay.UnregisterHotKey(hwnd,OverlayId); };
         StateChanged += (_,_) =>
         {
             if (mode == Mode.Clock)
@@ -71,12 +72,25 @@ public partial class MainWindow : Window
 
     nint HandleKey(nint window,int message,nint wParam,nint lParam,ref bool handled)
     {
+        if(message==0x00A5 && wParam==2) // Non-client right click in the custom title bar.
+        {
+            handled=true;
+            var anchor=Home.IsVisible?Home.Options:MeterOptions;
+            Menu(anchor,new RoutedEventArgs());
+        }
+        if (message == 0x0312 && wParam == LimitId) { handled=true; LimitShortcut(); }
         if (message == 0x0312 && wParam == OverlayId) { handled = true; ToggleOverlay(); }
         return 0;
     }
     internal void ToggleOverlay()
     {
-        if (mode == Mode.Idle) return;
+        if(Watching) { muted=lastWindow; StopMeter(); return; }
+        if(Idle) { muted=0; WatchGame(manual:true); return; }
+        if(quickWindow!=0)
+        {
+            if(GetForegroundWindow()!=quickWindow) return;
+            quickHidden=Hud.IsVisible;
+        }
         if (Hud.IsVisible)
         {
             Hud.Hide();
@@ -101,12 +115,13 @@ public partial class MainWindow : Window
 
     void Minimize(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
     void Maximize(object sender, RoutedEventArgs e) => WindowState = WindowState == WindowState.Normal ? WindowState.Maximized : WindowState.Normal;
-    void Exit(object sender, RoutedEventArgs e) => Close();
+    void Exit(object sender, RoutedEventArgs e) => ToTray();
     void TogglePin(object sender, RoutedEventArgs e)
     {
         Topmost = !Topmost;
-        Pin.Background = Topmost ? new SolidColorBrush(Color.FromRgb(57,57,57)) : Brushes.Transparent;
-        Pin.BorderBrush = Topmost ? Brushes.DimGray : (Brush)FindResource("BorderBrush");
+        Pin.Background = (Brush)FindResource(Topmost?"Tint":"Surface");
+        Pin.Foreground = (Brush)FindResource(Topmost?"ActiveSignal":"Ink");
+        Pin.BorderBrush = (Brush)FindResource(Topmost?"ActiveSignal":"BorderBrush");
     }
     void SelectTarget(object sender, KeyboardFocusChangedEventArgs e) => Target.SelectAll();
     void TargetKey(object sender, KeyEventArgs e)
@@ -150,9 +165,7 @@ public partial class MainWindow : Window
         }
         if (mode == Mode.Profile)
         {
-            if (apps > 1 && MessageBox.Show(this,
-                $"“{profile}” includes {apps} executables. Change the FPS setting for the entire profile?",
-                "Shared NVIDIA profile", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) != MessageBoxResult.OK)
+            if (apps > 1 && !Prompt.Confirm(this,"Shared NVIDIA profile",$"“{profile}” includes {apps} executables. Change the FPS setting for the entire profile?"))
                 return;
             try
             {
@@ -174,34 +187,58 @@ public partial class MainWindow : Window
         catch (IOException) { Start(mode); }
     }
 
-    void Error(Exception ex) => MessageBox.Show(this, ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
-    static void Item(ContextMenu m, string label, Action action)
+    void Error(Exception ex) => Prompt.Info(this,"Frame At Time",ex.Message);
+    internal static MenuItem Item(ContextMenu m,string label,Action action,string? icon=null,string key="")
     {
-        var item = new MenuItem { Header = label };
-        item.Click += (_,_) => action();
+        var item=new MenuItem { Header=label,InputGestureText=key };
+        if(icon!=null) item.Icon=Application.Current.FindResource(icon);
+        item.Click+=(_,_)=>action();
         m.Items.Add(item);
+        return item;
     }
-    static ContextMenu Popup(object button) => new() { PlacementTarget = (Button)button, Placement = PlacementMode.Bottom, VerticalOffset = 4 };
-
+    static void Switch(ContextMenu menu,string name,bool active,Action click,string icon)
+    {
+        var item=Item(menu,name,click,icon);
+        item.IsCheckable=true;
+        item.IsChecked=active;
+        item.StaysOpenOnClick=true;
+    }
+    internal static ContextMenu Popup(object button) => new() { PlacementTarget=(Button)button, Placement=PlacementMode.Bottom, VerticalOffset=5 };
+    internal static void Choose(Button button,string[] options,int selected,Action<int> pick)
+    {
+        var menu=Popup(button);
+        menu.MinWidth=button.ActualWidth;
+        foreach(int i in Enumerable.Range(0,options.Length))
+        {
+            var item=Item(menu,options[i],()=>pick(i));
+            if(i==selected) { item.Foreground=(Brush)button.FindResource("ActiveSignal"); item.InputGestureText="✓"; }
+        }
+        menu.IsOpen=true;
+    }
     void Menu(object sender, RoutedEventArgs e)
     {
         var m = Popup(sender);
-        if (Meter.IsVisible) Item(m,"Game library",()=>ShowHome());
+        if (Meter.IsVisible) Item(m,"Game library",()=>ShowHome(),"LibraryIcon");
         if (mode == Mode.Output) Item(m,"Stop paced output",()=>EndOutput("Output stopped"));
         if (mode==Mode.Tracking) Item(m,"Stop measuring",()=>EndOutput("Measurement stopped"));
-        if(mode!=Mode.Idle) Item(m, (Hud.IsVisible ? "Hide overlay" : "Show overlay") + (HasShortcut ? "    Ctrl + Alt + F" : "    shortcut busy"), ToggleOverlay);
-        Item(m, $"Detailed CSV for new sessions · {(saveCsv?"On":"Off")}",()=>saveCsv=!saveCsv);
+        if(mode!=Mode.Idle && quickWindow==0) Item(m,Hud.IsVisible?"Hide overlay":"Show overlay",ToggleOverlay,"Screen",HasShortcut?"Ctrl + Alt + F":"Busy");
+        Switch(m,"Show meter in games",meterEnabled,()=>SetMeter(!meterEnabled),"Pulse");
+        Switch(m,"Detailed CSV for new sessions",saveCsv,()=>saveCsv=!saveCsv,"FileIcon");
         Item(m, "Open captures folder", () =>
         {
             var dir = Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FrameAtTime","Captures"));
             Process.Start(new ProcessStartInfo(dir.FullName) { UseShellExecute=true });
-        });
+        },"Folder");
+        m.Items.Add(new Separator());
         Item(m, "G-SYNC / VRR…", () =>
         {
             var settings = new SyncWindow { Owner = this };
             if (settings.ShowDialog() == true && settings.Selection is int rate)
+            {
                 Target.Text = rate.ToString();
-        });
+                if(Idle) { pendingRate=rate; Home.Notice.Text=$"{rate} FPS selected. Pick a game profile to apply it."; }
+            }
+        },"Screen");
         if (mode == Mode.Profile)
         {
             Item(m,"Sync to fixed refresh…",SyncProfile);
@@ -211,8 +248,7 @@ public partial class MainWindow : Window
                 {
                     var dialog=new RtxWindow(profile) {Owner=this};
                     if(dialog.ShowDialog()!=true) return;
-                    if(apps>1 && MessageBox.Show(this,$"Apply to all {apps} programs in “{profile}”?",
-                        "Shared NVIDIA profile",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes) return;
+                    if(apps>1 && !Prompt.Confirm(this,"Shared NVIDIA profile",$"Apply to all {apps} programs in “{profile}”?")) return;
                     DlssProfiles.Change(exe,profile,apps,dialog.Options.Quality,dialog.Options.Factor);
                     SelectProfile(exe,processId,DlssProfiles.Managed(profile)?"DLSS requested":"DLSS restored");
                 }
@@ -221,23 +257,9 @@ public partial class MainWindow : Window
             if (panel == null) Item(m,"Track whole display · NVIDIA",StartPanel);
             else Item(m,"Stop display tracking", () => SelectProfile(exe,processId));
         }
+        Item(m,"Open game executable…",Browse,"Game");
         int.TryParse(Target.Text, out int reference);
         if (reference is <20 or >1000) reference = 0;
-        Item(m, reference == 0 ? "Replay PresentMon CSV…" : $"Replay CSV · compare to {reference} FPS…", () =>
-        {
-            var dialog = new OpenFileDialog { Filter = "PresentMon v1 (*.csv)|*.csv" };
-            if (dialog.ShowDialog(this) == true)
-                try { ReplayFile(dialog.FileName,reference); } catch (Exception ex) { Error(ex); }
-        });
-        Item(m, "Local timing test", () => Start(Mode.Clock));
-        Item(m, "Direct3D 11 test", () => Start(Mode.Direct3D));
-        Item(m, "RTX studio · DLSS + Reflex…", () =>
-        {
-            var settings=new RtxWindow(reference>0?reference:fps,rtx) {Owner=this};
-            if(settings.ShowDialog()==true) StartRtx(settings.Options,reference>0?reference:fps);
-        });
-        Item(m, "Late warp experiment", () => Start(Mode.Warp));
-        Item(m, "Open game executable…", Browse);
         if (mode == Mode.Profile && managed)
             Item(m, "Restore previous NVIDIA limit", () => { Target.Text = "0"; Apply(sender,e); });
         if (mode == Mode.Profile && processId > 0)
@@ -263,12 +285,31 @@ public partial class MainWindow : Window
             else Item(m, "Stop tracking", () => SelectProfile(exe,processId));
         }
         m.Items.Add(new Separator());
-        if (updates != null) Item(m, updates.Label, CheckUpdates);
-        Item(m, "How it works", () => MessageBox.Show(this,
-            "Local timing measures a CPU clock. The Direct3D test measures calls to Present in our own window. Both support live changes.\n\nChoose a game with the four tiles. Gray means unverified or irregular timing. Green requires sustained intervals within 1.5% of target and 0.25 ms.\n\nApply saves a persistent NVIDIA profile by executable name. Restart the game to pick up changes. Use Restore to undo.\n\nPace window live displays a captured copy. Use windowed mode with in-game V-Sync. Check the game's policy before enabling optional PresentMon monitoring. No anti-cheat compatibility is guaranteed.",
-            Title));
-        if (tray != null) Item(m, updates?.Pending==true?"Exit and update":"Exit Frame At Time", Quit);
-        m.IsOpen = true;
+        Item(m,"Tests and tools",()=>ToolsMenu((Button)sender,reference),"Sliders","›");
+        if (updates != null) Item(m, updates.Label, CheckUpdates,"Download");
+        Item(m,"How it works",()=>Prompt.Info(this,"How it works",
+            "The meter follows registered games in the foreground. It uses Windows Graphics Capture for timing and saves no images. Measure uses PresentMon to record displayed frames.\n\nCtrl + Alt + F toggles the meter. Ctrl + Alt + L toggles Auto for the active game. Auto paces a captured copy in windowed SDR. It can add latency and GPU load.\n\nGame profiles change persistent NVIDIA settings. Restart the game after applying a limit. Restore undoes the change. Check your game's policy before using capture tools."),"HelpIcon");
+        if(tray!=null) Item(m,updates?.Pending==true?"Exit and update":"Exit Frame At Time",Quit,"Power");
+        m.IsOpen=true;
+    }
+
+    void ToolsMenu(Button anchor,int reference)
+    {
+        var m=Popup(anchor);
+        Item(m,"Back to menu",()=>Menu(anchor,new RoutedEventArgs()),"Sliders");
+        m.Items.Add(new Separator());
+        Item(m,reference==0?"Replay PresentMon CSV…":$"Replay CSV at {reference} FPS…",()=>{
+            if(FilePicker.Pick(this,".csv") is [var file])
+                try { ReplayFile(file,reference); } catch(Exception ex) { Error(ex); }
+        },"FileIcon");
+        Item(m,"Local timing test",()=>Start(Mode.Clock),"ClockIcon");
+        Item(m,"Direct3D 11 test",()=>Start(Mode.Direct3D),"Play");
+        Item(m,"RTX studio · DLSS + Reflex…",()=>{
+            var settings=new RtxWindow(reference>0?reference:fps,rtx) {Owner=this};
+            if(settings.ShowDialog()==true) StartRtx(settings.Options,reference>0?reference:fps);
+        },"Screen");
+        Item(m,"Late warp experiment",()=>Start(Mode.Warp),"Pulse");
+        m.IsOpen=true;
     }
 
     OutputStats? outputStats;
@@ -283,9 +324,7 @@ public partial class MainWindow : Window
         try
         {
             if (!int.TryParse(Target.Text,out int rate)) throw new IOException("Enter the output FPS first.");
-            if (MessageBox.Show(this,
-                $"Capture only {Path.GetFileName(exe)} (PID {processId}) with Windows Graphics Capture and display a paced copy over its window?\n\nExperimental, for windowed SDR games with V-Sync enabled at display refresh. This can increase latency and GPU load. The game keeps rendering independently. Only timing data is saved. Select Stop paced output in the menu to end capture.",
-                "Paced window",MessageBoxButton.OKCancel,MessageBoxImage.Information,MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
+            if (!Prompt.Confirm(this,"Paced window",$"Capture only {Path.GetFileName(exe)} (PID {processId}) with Windows Graphics Capture and display a paced copy over its window?\n\nExperimental, for windowed SDR games with V-Sync enabled at display refresh. This can increase latency and GPU load. The game keeps rendering independently. Only timing data is saved. Select Stop paced output in the menu to end capture.")) return;
             StartOutput(exe,processId,rate);
         }
         catch (Exception ex) { Error(ex); }
@@ -324,6 +363,8 @@ public partial class MainWindow : Window
         }
         catch { EndOutput("Capture unavailable"); throw; }
         mode = Mode.Output;
+        processId=id;
+        exe=path;
         ShowMeter();
         BeginHistory(path,auto?"Auto":windowWarp?"Warp":"Paced",display.Hertz);
         ApplyButton.IsEnabled = Target.IsEnabled = true;
@@ -432,9 +473,7 @@ public partial class MainWindow : Window
                 Error(new ArgumentException($"At {display.Hertz:0.##} Hz enter one of these rates: {display.FixedRates()}."));
                 return;
             }
-            if (MessageBox.Show(this,
-                $"Set {profile} ({apps} executables) to one frame every {divisor} refreshes on {display.Name} ({display.Hertz:0.##} Hz)?\n\nThis sets fixed refresh and V-Sync for this profile, disables its FPS timer and requests {display.Hertz/divisor:0.###} FPS. Use fullscreen with in-game V-Sync on. This may add several frames of latency. A game can ignore this request.\n\nApply returns to a timer cap. Restore returns all original settings.",
-                "Fixed refresh",MessageBoxButton.OKCancel,MessageBoxImage.Information,MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
+            if (!Prompt.Confirm(this,"Fixed refresh",$"Set {profile} ({apps} executables) to one frame every {divisor} refreshes on {display.Name} ({display.Hertz:0.##} Hz)?\n\nThis sets fixed refresh and V-Sync for this profile, disables its FPS timer and requests {display.Hertz/divisor:0.###} FPS. Use fullscreen with in-game V-Sync on. This may add several frames of latency. A game can ignore this request.\n\nApply returns to a timer cap. Restore returns all original settings.")) return;
             Profiles.Change(exe,requested,profile,apps,divisor);
             SelectProfile(exe,processId,"Saved fixed refresh");
         }
@@ -445,13 +484,7 @@ public partial class MainWindow : Window
         var screens = Displays.Read();
         if (screens.Count == 0) throw new IOException("No active displays.");
         if (screens.Count == 1) return screens[0];
-        foreach (var screen in screens)
-        {
-            var answer = MessageBox.Show(this,$"Use {screen}?","Select display",MessageBoxButton.YesNoCancel);
-            if (answer == MessageBoxResult.Cancel) break;
-            if (answer == MessageBoxResult.Yes) return screen;
-        }
-        return null;
+        return Prompt.Select(this,screens);
     }
     internal void StartPanel()
     {
@@ -476,7 +509,7 @@ public partial class MainWindow : Window
     void Games(object sender, RoutedEventArgs e)
     {
         var m = Popup(sender);
-        Item(m, "Open game executable…", Browse);
+        Item(m, "Open game executable…", Browse,"Folder");
         try
         {
             foreach (var file in Profiles.SavedGames())
@@ -488,7 +521,6 @@ public partial class MainWindow : Window
     }
     void AddWindows(ContextMenu m,Action<string,int> select)
     {
-        m.Items.Add(new Separator());
         var available = new List<(string file,int id)>();
         foreach (var p in Process.GetProcesses())
         {
@@ -503,17 +535,17 @@ public partial class MainWindow : Window
                 catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
             }
         }
+        if(available.Count>0) m.Items.Add(new Separator());
         foreach (var entry in available.OrderBy(v=>v.file))
-            Item(m, $"{entry.file}   ·   {entry.id}", () =>
+            Item(m,entry.file, () =>
             {
                 try { select(ExecutablePath.ForPid(entry.id), entry.id); }
                 catch (System.ComponentModel.Win32Exception ex) { Error(ex); }
-            });
+            },"Screen",entry.id.ToString());
     }
     void Browse()
     {
-        var dialog = new OpenFileDialog { Filter = "Game executable (*.exe)|*.exe", CheckFileExists = true };
-        if (dialog.ShowDialog(this) == true) SelectProfile(dialog.FileName, 0);
+        if(FilePicker.Pick(this,".exe") is [var path]) SelectProfile(path,0);
     }
     internal void SelectProfile(string file, int id, string? result = null)
     {
@@ -535,7 +567,8 @@ public partial class MainWindow : Window
             fixedDivisor = cadence?.divisor ?? 0;
             if (cadence.HasValue) fps = cadence.Value.target;
             else if (p.Effective is >=20 and <=1000) fps = p.Effective;
-            Target.Text = fps.ToString();
+            Target.Text = (pendingRate??fps).ToString();
+            pendingRate=null;
             int target = cadence?.target ?? p.Effective;
             if (keepPanel)
             {
@@ -705,6 +738,9 @@ public partial class MainWindow : Window
     }
     void Stop()
     {
+        StopMeter();
+        quickWindow=0;
+        quickHidden=false;
         AutoState(false);
         panel?.Dispose();
         panel = null;
@@ -747,6 +783,7 @@ public partial class MainWindow : Window
     }
     void Refresh(object? sender,EventArgs e)
     {
+        if(Watching) { MeterTick(); return; }
         Checkpoint();
         if (mode == Mode.Waiting) { FindAutoWindow(); return; }
         if (child == null && trace == null && replay == null && panel == null) return;
@@ -864,6 +901,7 @@ public partial class MainWindow : Window
             Stats.Text = Plot.Mean is double dt
                 ? FormattableString.Invariant($"{1000/dt:F2} FPS  |  {dt:F4} ms  |  {spread}")
                 : "Waiting for consecutive DXGI timestamps…";
+            if(quickWindow!=0) { Hud.Detail.Text=$"Auto  ·  {fps} FPS     /     Ctrl + Alt + L to stop"; return; }
             Hud.Detail.Text = windowWarp ? $"{output.Warped} warped · {output.Reused} reused · {output.Misses} off · {output.Gaps} gaps" :
                 $"{output.Reused} reused · {output.UnevenSource} uneven · {output.Misses} off · {output.Gaps} gaps";
             return;
