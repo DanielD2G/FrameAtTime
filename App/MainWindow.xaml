@@ -9,7 +9,8 @@
             <RowDefinition Height="48"/><RowDefinition Height="28"/><RowDefinition Height="*"/>
         </Grid.RowDefinitions>
         <StackPanel Orientation="Horizontal" Margin="10,0">
-            <Path Fill="White" Data="M0 0H18V18H0Z M2 2V16H16V2Z M4 4H14V14H4Z M5.5 5.5V12.5H12.5V5.5Z M7 7H11V11H7Z" VerticalAlignment="Center"/>
+            <Image Source="/FrameAtTime;component/FrameAtTime.png" Width="24" Height="24"
+                   RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center"/>
             <TextBlock Text="Frame At Time" Margin="7,0" FontSize="14" VerticalAlignment="Center"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" WindowChrome.IsHitTestVisibleInChrome="True">

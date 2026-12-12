@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="512" height="512" role="img" aria-labelledby="name">
+  <title id="name">Frame At Time</title>
+  <defs>
+    <linearGradient id="pace" x1="0.6" y1="0" x2="0.4" y2="1">
+      <stop offset="0" stop-color="#53F8A1"/>
+      <stop offset="0.48" stop-color="#00DEBC"/>
+      <stop offset="1" stop-color="#0094B7"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#pace)" d="M21 8 H64 L55 20 H27 L11 56 H0 Z M28.5 26 H51 L42 38 H23.25 Z M20.5 44 H33 L24 56 H15.25 Z"/>
+</svg>

@@ -1,4 +1,4 @@
-# Frame At Time
+# <img src="docs/FrameAtTime.svg" alt="" width="40" align="absmiddle"> Frame At Time
 
 Limitador para Windows x64 con perfiles NVIDIA por aplicación y un módulo C++ de cadencia para motores que lo integran directamente. Licencia MIT.
 

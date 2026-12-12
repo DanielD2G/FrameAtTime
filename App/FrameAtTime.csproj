@@ -10,4 +10,5 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup><InternalsVisibleTo Include="Tests" /></ItemGroup>
+  <ItemGroup><Resource Include="..\docs\FrameAtTime.png" Link="FrameAtTime.png" /></ItemGroup>
 </Project>
