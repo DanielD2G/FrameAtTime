@@ -30,6 +30,8 @@ public partial class MainWindow : Window
     bool recording;
     internal readonly Overlay Hud = new();
     LiveTrace? trace;
+    PanelTrace? panel;
+    int fixedDivisor;
     Replay? replay;
     PresentCsv? parser;
     internal bool HasShortcut { get; private set; }
@@ -73,14 +75,20 @@ public partial class MainWindow : Window
             if (mode == Mode.Clock && WindowState == WindowState.Minimized) Stop();
             return;
         }
-        if (mode == Mode.Profile && processId != 0 && trace == null && Hud.Frames == 0)
+        if (mode == Mode.Profile && panel == null && fixedDivisor != 0 && trace == null && Hud.Frames == 0)
+        {
+            StartPanel();
+            return;
+        }
+        if (mode == Mode.Profile && panel == null && processId != 0 && trace == null && Hud.Frames == 0)
         {
             MonitorGame(false);
             return;
         }
         if (mode == Mode.Clock && child == null) Start(Mode.Clock);
         Hud.Show();
-        if (mode != Mode.Profile || trace != null) Hud.UpdateStats();
+        if (panel != null) Hud.UpdatePanel(panel);
+        else if (mode != Mode.Profile || trace != null) Hud.UpdateStats();
     }
 
     void Minimize(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
@@ -159,11 +167,19 @@ public partial class MainWindow : Window
             if (settings.ShowDialog() == true && settings.Selection is int rate)
                 Target.Text = rate.ToString();
         });
-        Item(m, "Replay PresentMon CSV…", () =>
+        if (mode == Mode.Profile)
+        {
+            Item(m,"Sync to fixed refresh…",SyncProfile);
+            if (panel == null) Item(m,"Track whole display · NVIDIA",StartPanel);
+            else Item(m,"Stop display tracking", () => SelectProfile(exe,processId));
+        }
+        int.TryParse(Target.Text, out int reference);
+        if (reference is <20 or >1000) reference = 0;
+        Item(m, reference == 0 ? "Replay PresentMon CSV…" : $"Replay CSV · compare to {reference} FPS…", () =>
         {
             var dialog = new OpenFileDialog { Filter = "PresentMon v1 (*.csv)|*.csv" };
             if (dialog.ShowDialog(this) == true)
-                try { ReplayFile(dialog.FileName); } catch (Exception ex) { Error(ex); }
+                try { ReplayFile(dialog.FileName,reference); } catch (Exception ex) { Error(ex); }
         });
         Item(m, "Local timing test", () => Start(Mode.Clock));
         Item(m, "Direct3D 11 test", () => Start(Mode.Direct3D));
@@ -182,11 +198,68 @@ public partial class MainWindow : Window
         }
         m.Items.Add(new Separator());
         Item(m, "How it works", () => MessageBox.Show(this,
-            "Local timing measures a CPU clock. The Direct3D test measures calls to Present in our own window. Both support live changes.\n\nChoose a game with the four tiles. Apply saves a persistent NVIDIA profile by executable name. Restart the game to pick up changes. Use Restore to undo.\n\nExternal games always use the driver. Check the game's policy before enabling optional PresentMon monitoring. No anti-cheat compatibility is guaranteed.",
+            "Local timing measures a CPU clock. The Direct3D test measures calls to Present in our own window. Both support live changes.\n\nChoose a game with the four tiles. Gray means unverified or irregular timing. Green requires sustained intervals within 1.5% of target and 0.25 ms.\n\nApply saves a persistent NVIDIA profile by executable name. Restart the game to pick up changes. Use Restore to undo.\n\nExternal games always use the driver. Check the game's policy before enabling optional PresentMon monitoring. No anti-cheat compatibility is guaranteed.",
             Title));
         m.IsOpen = true;
     }
 
+    void SyncProfile()
+    {
+        if (!int.TryParse(Target.Text,out int requested) || requested is <20 or >1000)
+        {
+            Error(new ArgumentException("Enter the target FPS first."));
+            return;
+        }
+        try
+        {
+            var display = ChooseDisplay();
+            if (display == null) return;
+            int divisor = display.Divisor(requested);
+            if (divisor == 0)
+            {
+                Error(new ArgumentException($"At {display.Hertz:0.##} Hz enter one of these rates: {display.FixedRates()}."));
+                return;
+            }
+            if (MessageBox.Show(this,
+                $"Set {profile} ({apps} executables) to one frame every {divisor} refreshes on {display.Name} ({display.Hertz:0.##} Hz)?\n\nThis sets fixed refresh and V-Sync for this profile, disables its FPS timer and requests {display.Hertz/divisor:0.###} FPS. Use fullscreen with in-game V-Sync on. This may add several frames of latency. A game can ignore this request.\n\nApply returns to a timer cap. Restore returns all original settings.",
+                "Fixed refresh",MessageBoxButton.OKCancel,MessageBoxImage.Information,MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
+            Profiles.Change(exe,requested,profile,apps,divisor);
+            SelectProfile(exe,processId,"Saved fixed refresh");
+        }
+        catch (Exception ex) { Error(ex); }
+    }
+    Display? ChooseDisplay()
+    {
+        var screens = Displays.Read();
+        if (screens.Count == 0) throw new IOException("No active displays.");
+        if (screens.Count == 1) return screens[0];
+        foreach (var screen in screens)
+        {
+            var answer = MessageBox.Show(this,$"Use {screen}?","Select display",MessageBoxButton.YesNoCancel);
+            if (answer == MessageBoxResult.Cancel) break;
+            if (answer == MessageBoxResult.Yes) return screen;
+        }
+        return null;
+    }
+    internal void StartPanel()
+    {
+        try
+        {
+            var display = ChooseDisplay();
+            if (display == null) return;
+            Stop();
+            panel = new PanelTrace(display,fixedDivisor);
+            ResetHud();
+            Hud.Reset("NVIDIA · Whole display",Plot.Target,false);
+            Hud.Show();
+            Status.Text = $"Whole display: {display.Name}";
+            Stats.ToolTip = panel.FileName;
+            Stats.Text = "Waiting for NVIDIA display flips…";
+            Plot.Reset();
+            lastSample = Environment.TickCount64;
+        }
+        catch (Exception ex) { Error(ex); }
+    }
     void Games(object sender, RoutedEventArgs e)
     {
         var m = Popup(sender);
@@ -230,7 +303,8 @@ public partial class MainWindow : Window
         try
         {
             using var p = new Nvidia(file);
-            Stop();
+            bool keepPanel = panel != null && result != null && exe == file;
+            if (!keepPanel) Stop();
             ApplyButton.IsEnabled = Target.IsEnabled = true;
             mode = Mode.Profile;
             exe = file;
@@ -238,16 +312,30 @@ public partial class MainWindow : Window
             profile = p.Name;
             apps = p.Apps;
             managed = Profiles.Managed(p);
-            if (p.Effective is >=20 and <=1000) fps = p.Effective;
+            var cadence = Profiles.FixedRate(p);
+            fixedDivisor = cadence?.divisor ?? 0;
+            if (cadence.HasValue) fps = cadence.Value.target;
+            else if (p.Effective is >=20 and <=1000) fps = p.Effective;
             Target.Text = fps.ToString();
-            Plot.Target = p.Effective;
+            int target = cadence?.target ?? p.Effective;
+            if (keepPanel)
+            {
+                panel!.ChangeDivisor(fixedDivisor);
+                Plot.MarkChange(target,true);
+                Hud.ChangeRate(target,true);
+                Status.Text = result + " · Restart game to apply";
+                return;
+            }
+            Plot.Target = target;
             ResetHud();
             Status.Text = $"NVIDIA profile: {Path.GetFileName(file)}";
             Status.ToolTip = p.Name;
             Stats.ToolTip = "Profile settings. Restart the game after changing the cap.";
             string limit = p.Override switch { null => "inherited", 0 => "off", _ => $"{p.Override} FPS" };
-            Stats.Text = $"Limit: {limit}  |  External driver";
-            Plot.Reset(result == null ? "Apply saves a per-game limit.\nRestart the game to use it." :
+            Stats.Text = cadence.HasValue ? $"Fixed · {cadence.Value.divisor} refreshes per frame  |  {fps} FPS target" :
+                $"Limit: {limit}  |  External driver";
+            Plot.Reset(cadence.HasValue ? "Restart in fullscreen with V-Sync enabled.\nApply switches back to a timer cap." :
+                result == null ? "For even frame spacing, open the menu and\nchoose Sync to fixed refresh.\nApply saves a standard FPS cap." :
                 result + " · Restart the game to take effect.");
         }
         catch (DllNotFoundException) { Error(new NotSupportedException("NVIDIA driver required for external limits.")); }
@@ -293,21 +381,21 @@ public partial class MainWindow : Window
                 NumberStyles.Float, CultureInfo.InvariantCulture, out var ms)) queue.Enqueue(new Sample(rate,ms));
         });
     }
-    internal void ReplayFile(string path)
+    internal void ReplayFile(string path,int reference = 0)
     {
         var playback = new Replay(path);
         Stop();
         mode = Mode.Replay;
         replay = playback;
         ApplyButton.IsEnabled = Target.IsEnabled = false;
-        Target.Text = "—";
+        Target.Text = reference > 0 ? reference.ToString() : "—";
         Status.Text = $"Replay: {playback.Name}";
         Status.ToolTip = path;
         Stats.Text = "Reading capture…";
         Stats.ToolTip = path;
-        Plot.Target = 0;
+        Plot.Target = reference;
         Plot.Reset();
-        Hud.Reset($"Replay · {playback.Name} · Displayed",0,true);
+        Hud.Reset($"Replay · {playback.Name} · Displayed",reference,true);
         Hud.Show();
         lastSample = Environment.TickCount64;
     }
@@ -357,6 +445,7 @@ public partial class MainWindow : Window
             Stats.Text = $"Dropped: {data.Drops} / {data.Presents}{error}";
             Plot.Reset();
             foreach (var dt in data.Displayed.TakeLast(180)) Plot.Add(dt);
+            if (data.Drops != 0) Plot.Fault();
             Hud.SourceLabel.Text = "Benchmark complete · Displayed";
             Hud.Rate.Text = $"{data.DisplayedFps:0.00} FPS";
             Hud.Timing.Text = $"{1000/data.DisplayedFps:0.00} ms";
@@ -382,6 +471,8 @@ public partial class MainWindow : Window
     }
     void Stop()
     {
+        panel?.Dispose();
+        panel = null;
         replay?.Dispose();
         replay = null;
         trace?.Dispose();
@@ -400,7 +491,12 @@ public partial class MainWindow : Window
     }
     void Refresh(object? sender,EventArgs e)
     {
-        if (child == null && trace == null && replay == null) return;
+        if (child == null && trace == null && replay == null && panel == null) return;
+        if (panel != null)
+        {
+            if (panel.Error is string message) { Stop(); Plot.Reset(message); Hud.Clear("Display tracking stopped"); return; }
+            while (panel.TryRead(out var sample)) buffer.Enqueue(sample);
+        }
         if (replay != null)
         {
             try
@@ -443,7 +539,13 @@ public partial class MainWindow : Window
             if (mode is not (Mode.Profile or Mode.Replay) && sample.Fps != fps) continue;
             if (!double.IsFinite(sample.Ms) || sample.Ms <= 0) continue;
             Hud.Add(sample);
-            Plot.Add(sample.Ms);
+            if (sample.Fault || sample.Dropped == true) Plot.Fault();
+            if (mode == Mode.Replay || trace != null)
+            {
+                if (sample.Shown is double shown) Plot.Add(shown);
+                else Plot.Fault();
+            }
+            else Plot.Add(sample.Ms);
             changed = true;
         }
         if (finished) { FinishTrace(); return; }
@@ -458,10 +560,14 @@ public partial class MainWindow : Window
             return;
         }
         lastSample = Environment.TickCount64;
-        var source = mode switch { Mode.Clock => "QPC (64-bit)", Mode.Direct3D or Mode.Warp => "D3D11 (64-bit)", _ => "PresentMon" };
+        if (Plot.Mean == null) { Hud.UpdateStats(); return; }
+        var source = mode switch { Mode.Clock => "QPC (64-bit)", Mode.Direct3D or Mode.Warp => "D3D11 (64-bit)", _ => "Displayed" };
         var avg = Plot.Mean!.Value;
-        Stats.Text = FormattableString.Invariant($"FPS: {1000/avg:F0}  |  Time: {avg:F2} ms  |  API: {source}");
+        Stats.Text = panel == null ?
+            FormattableString.Invariant($"FPS: {1000/avg:F0}  |  Time: {avg:F2} ms  |  API: {source}") :
+            FormattableString.Invariant($"{1000/avg:F2} FPS  |  {avg:F4} ms  |  {panel.Gaps} gaps");
         Plot.InvalidateVisual();
-        Hud.UpdateStats();
+        if (panel != null) Hud.UpdatePanel(panel);
+        else Hud.UpdateStats();
     }
 }

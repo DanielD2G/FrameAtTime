@@ -13,6 +13,22 @@ Limitador para Windows x64 con perfiles NVIDIA por aplicación y un módulo C++ 
 
 El alfiler mantiene la ventana visible. El menú **Direct3D 11 test** abre una prueba con movimiento propia. Permite cambiar FPS mientras corre. **Local timing test** vuelve a medir sólo el reloj. La escala vertical de la curva abarca ±50 % del intervalo objetivo con un mínimo de ±2 ms. Los extremos fuera de rango se recortan. Cada punto representa una muestra, el texto promedia hasta 120 intervalos. En un perfil sin datos se muestra un aviso.
 
+### Cadencia fija para juegos NVIDIA
+
+En una pantalla de 120 Hz, elegí 120, 60, 40 o 30 FPS para pedir uno, dos, tres o cuatro refrescos por imagen. En modos fraccionarios se usa la frecuencia real dividida por el número de refrescos. La confirmación indica el valor solicitado.
+
+1. Seleccioná el ejecutable del juego y escribí los FPS. Abrí el menú y elegí **Sync to fixed refresh…**. Si hay varias pantallas, elegí la que va a usar el juego. La pantalla determina el cálculo del intervalo. El cambio afecta al perfil completo.
+2. Confirmá y reiniciá el juego en pantalla completa con V-Sync activado dentro del juego y su propio limitador apagado. El perfil solicita [V-Sync y frecuencia fija](https://github.com/NVIDIA/nvapi/blob/51e5aae4bc40c3ccd3fb7d4dfd94256e7bfc496e/NvApiDriverSettings.h), dejando inactivo el temporizador de FPS. Puede aumentar bastante la latencia. El juego o el controlador pueden ignorar la solicitud.
+3. **Ctrl + Alt + F** abre el seguimiento de pantalla para un perfil fijo. El menú **Track whole display · NVIDIA** también permite iniciarlo con otros perfiles. **Apply** vuelve al límite convencional y restablece las preferencias de V-Sync y VRR anteriores. Aplicar 0 restaura también el límite original.
+
+En Assetto Corsa a 60 FPS, el error p99 de los intervalos mostrados pasó de 3,819 a 0,043 ms. La mediana de espera desde Present hasta la visualización pasó de 0,81 a 64,42 ms. A 30 FPS hubo una pasada con cuatro refrescos por imagen en todo el tramo y otra con 16 intervalos irregulares. Ver [mediciones y método](docs/mediciones.md). No se comprobó variación nula en milisegundos.
+
+| Intervalos irregulares | Intervalos estables |
+| --- | --- |
+| ![Gris](docs/gray.png) | ![Verde](docs/green.png) |
+
+El gráfico empieza **gris**. Pasa a **verde** con al menos 30 intervalos seguidos dentro de ±1,5 % del período objetivo y ±0,25 ms a la vez. Un intervalo fuera de tolerancia, un descarte o un salto detectado deja el gráfico gris hasta que entren 180 muestras válidas. Sin objetivo conocido permanece gris. Es un criterio visual elegido para la aplicación. Los cálculos y los CSV usan las mediciones originales.
+
 ### Juegos y anti-cheat
 
 Frame At Time no inyecta DLL, no modifica archivos del juego y no clasifica la protección inspeccionando procesos. Los títulos externos, incluidos los de estado desconocido, sólo reciben el límite por [NVAPI DRS](https://docs.nvidia.com/nvapi/group__drsapi.html). No hay certificación de compatibilidad con anti-cheat. Revisá las reglas del juego. El control externo para Intel y AMD queda pendiente.
@@ -24,10 +40,11 @@ Frame At Time no inyecta DLL, no modifica archivos del juego y no clasifica la p
 - Seleccioná la **ventana abierta** del juego desde los cuatro cuadrados. Si cambiaste el límite y reiniciaste el juego, elegí el nuevo proceso. Un perfil guardado por sí solo no aporta datos en vivo.
 - **Ctrl + Alt + F** muestra u oculta el overlay externo. Al mostrarlo por primera vez con un proceso seleccionado se inicia la captura. También podés elegir **Track live + save CSV**. Aceptá el aviso de Windows sólo si querés medir ese título. Si otra aplicación usa el atajo, usá el menú.
 - **Benchmark 30 seconds** deja cinco segundos para volver al juego y mide treinta. El overlay queda visible con el resultado. Las pruebas gráficas locales también lo muestran. **Stop tracking** cierra la sesión en vivo. Ocultar el overlay mantiene la captura. Las sesiones en vivo generan CSV que crecen con la duración. **Open captures folder** abre `%LOCALAPPDATA%\FrameAtTime\Captures`.
-- En juegos, la ventana principal mide intervalos de Present y el overlay muestra cambios de imagen según PresentMon. Los FPS del overlay promedian las últimas 30 muestras y el p99 es el percentil de los últimos 180 tiempos de cuadro. El error p99 final mide la desviación absoluta respecto del límite. Los descartes se cuentan por separado. [Definiciones de PresentMon](https://github.com/GameTechDev/PresentMon/blob/main/README-ConsoleApplication.md).
+- En el seguimiento por proceso, ambos gráficos muestran los intervalos entre cambios de imagen según PresentMon. Los FPS del overlay promedian las últimas 30 muestras y el p99 es el percentil de los últimos 180 tiempos de cuadro. El error p99 final mide la desviación absoluta respecto del límite. Los descartes se cuentan por separado. [Definiciones de PresentMon](https://github.com/GameTechDev/PresentMon/blob/main/README-ConsoleApplication.md).
+- El seguimiento de pantalla consulta [NVAPI](https://github.com/NVIDIA/nvapi/blob/51e5aae4bc40c3ccd3fb7d4dfd94256e7bfc496e/nvapi.h) sin UAC. Incluye el escritorio y otras aplicaciones. El HUD indica el peor error desde el inicio o el último cambio de objetivo, los recuentos de refrescos incorrectos (`off`) en modo fijo y las discontinuidades de muestreo (`gaps`). Sin objetivo muestra el máximo reciente. Se conserva el CSV al cambiar el perfil desde la misma pantalla. Se convierten las marcas de tiempo usando la frecuencia de QPC, verificada en este equipo a 10 MHz. El encabezado de NVIDIA no especifica la unidad para todos los controladores.
 - Es una ventana externa transparente. El modo de pantalla completa exclusiva puede ocultarla y el compositor puede cambiar el modo de presentación. Las pruebas locales miden llamadas de CPU. El seguimiento externo necesita [permisos ETW](https://learn.microsoft.com/windows/win32/api/evntrace/nf-evntrace-starttracew). El auxiliar de captura solicita UAC cuando el usuario no tiene permisos para controlar sesiones ETW y ejecuta la versión verificada de Intel PresentMon con el PID elegido. Se usa la primera cadena con datos válidos.
 
-**Replay PresentMon CSV** reproduce el primer flujo del archivo respetando sus tiempos originales. La palabra Replay identifica estas muestras. La reproducción no aplica límites. Volvé a una prueba o seleccioná un juego para salir. En las pruebas propias una línea amarilla marca el cambio de objetivo mientras quedan datos anteriores a la vista.
+**Replay CSV** reproduce el primer flujo del archivo respetando sus tiempos originales. Escribí los FPS en el campo antes de abrir el menú para usarlos como referencia de color. La reproducción no aplica límites. Volvé a una prueba o seleccioná un juego para salir. Una línea amarilla marca el cambio de objetivo mientras quedan datos anteriores a la vista.
 
 ![Cambio de 120 a 60 FPS](docs/overlay-change.png)
 
@@ -71,4 +88,14 @@ El build ejecuta pruebas deterministas del reloj, política de sesión y parser 
 .\Tests\Measure.ps1 -Seconds 15 | Format-Table
 ```
 
-Con `-Driver` se modifica temporalmente sólo el perfil de `FrameAtTime.Probe.exe`. Si se interrumpe el proceso antes del cierre, `.\out\tests\Tests.exe 0` restaura el perfil respaldado. Los CSV se escriben en `out`. Ver [resultados y limitaciones](docs/mediciones.md).
+Con `-Driver` se modifica temporalmente sólo el perfil de `FrameAtTime.Probe.exe`. Si se interrumpe el proceso antes del cierre, `.\out\tests\Tests.exe 0` restaura el perfil respaldado. Las pruebas de Measure guardan sus CSV en una carpeta única bajo `out\sessions` y bloquean otra ejecución simultánea del mismo script. Ver [resultados y limitaciones](docs/mediciones.md).
+
+### Sesiones independientes de análisis
+
+Cada ejecución de `Tests.exe session` lee una captura PresentMon v1, limita el análisis al tramo solicitado y escribe `review.png`, `overlay.png` y `result.json` en su propia carpeta en `out\tests\sessions`. Los argumentos son archivo, FPS, segundo inicial inclusivo y segundo final exclusivo. Se pueden ejecutar varias sesiones en paralelo sin mostrar ventanas, registrar atajos, iniciar el juego ni tocar perfiles. La propiedad `LastWindowGreen` evalúa el final del gráfico y `SpreadMs` mide la diferencia entre el intervalo máximo y el mínimo del tramo completo.
+
+```powershell
+.\out\tests\Tests.exe session .\captura.csv 60 15 70
+```
+
+Las capturas en vivo usan identificadores únicos de sesión y archivo. El perfil de NVIDIA y los ajustes de un juego siguen siendo compartidos por sus instancias. Un segundo escritorio no aísla la carga de la GPU ni las mediciones físicas de la misma pantalla.

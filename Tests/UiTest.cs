@@ -8,8 +8,62 @@ using FrameAtTime;
 
 static class UiTest
 {
+    internal static int Panel(int seconds, int fps)
+    {
+        int exit = 1;
+        var thread = new Thread(() =>
+        {
+            var app = new App();
+            app.InitializeComponent();
+            var hud = new Overlay();
+            hud.Reset("NVIDIA · Whole display",fps,false);
+            hud.Loaded += async (_,_) =>
+            {
+                try
+                {
+                    var display = Displays.Read().Single();
+                    using var trace = new PanelTrace(display,display.Divisor(fps));
+                    Console.WriteLine(trace.FileName);
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    bool captured = false;
+                    var hwnd = new WindowInteropHelper(hud).Handle;
+                    int hidden = 0;
+                    while (watch.Elapsed.TotalSeconds < seconds)
+                    {
+                        await Task.Delay(200);
+                        if (trace.Error != null) throw new IOException(trace.Error);
+                        while (trace.TryRead(out var sample)) hud.Add(sample);
+                        hud.UpdatePanel(trace);
+                        if (!IsWindowVisible(hwnd)) hidden++;
+                        if (!captured && watch.Elapsed.TotalSeconds > seconds/2.0)
+                        {
+                            captured = true;
+                            var image = new RenderTargetBitmap((int)hud.ActualWidth,(int)hud.ActualHeight,
+                                96,96,System.Windows.Media.PixelFormats.Pbgra32);
+                            image.Render(hud);
+                            var encoder = new PngBitmapEncoder();
+                            encoder.Frames.Add(BitmapFrame.Create(image));
+                            using var output = File.Create(Path.ChangeExtension(trace.FileName,"png"));
+                            encoder.Save(output);
+                        }
+                    }
+                    Console.WriteLine($"Screen samples={hud.Frames} gaps={trace.Gaps} hidden polls={hidden}");
+                    exit = hud.Frames > 0 && hidden == 0 ? 0 : 1;
+                }
+                catch (Exception ex) { Console.Error.WriteLine(ex.Message); }
+                finally { hud.Close(); }
+            };
+            app.Run(hud);
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        return exit;
+    }
     [DllImport("user32.dll")]
     static extern bool PostMessageW(nint hwnd, int message, nint wParam, nint lParam);
+    [DllImport("user32.dll")]
+    static extern bool IsWindowVisible(nint hwnd);
     public static int Run(int externalPid=0,string? replay=null)
     {
         int result = 1;
@@ -115,6 +169,21 @@ static class UiTest
                     await Task.Delay(300);
                     Assert(win.Plot.Mean == null && win.Status.Text.StartsWith("NVIDIA profile"));
                     Capture("profile");
+                    if (Displays.Read() is [{ Vrr: not null }])
+                    {
+                        win.StartPanel();
+                        await Task.Delay(1200);
+                        Assert(win.Hud.IsVisible && win.Hud.Frames > 1 && win.Plot.Mean > 0);
+                        Capture("display-monitor");
+                        int count = win.Hud.Frames;
+                        win.ToggleOverlay();
+                        await Task.Delay(600);
+                        win.ToggleOverlay();
+                        Assert(win.Hud.IsVisible && win.Hud.Frames > count);
+                        win.SelectProfile("FrameAtTime.Probe.exe",0);
+                        Assert(win.Plot.Mean == null);
+                        Console.WriteLine("Whole display tracking and hidden HUD sampling passed.");
+                    }
                     Console.WriteLine("WPF, D3D11, live 120 to 60 and profile selection passed.");
                     result = 0;
                 }

@@ -55,8 +55,66 @@ En la mejor pasada a 60 FPS todavía hubo 821 intervalos mostrados con errores m
 
 ### Overlay y latencia
 
-Las cuatro capturas de juego anteriores son anteriores a la incorporación del overlay. El intento adicional de registrar Assetto Corsa en vivo con el auxiliar de Frame At Time no recibió confirmación UAC antes de expirar. No hay una medición del impacto del overlay en ese juego. Se verificaron su visibilidad en WPF, el registro del atajo, el controlador del mensaje de Windows, la actualización con la prueba local y la reproducción del CSV de Assetto Corsa mientras la ventana se ocultaba y reaparecía. No se simuló la pulsación física del teclado.
+Las cuatro capturas de la tabla anterior se hicieron antes de incorporar el overlay. El intento adicional de registrar Assetto Corsa en vivo con el auxiliar de Frame At Time no recibió confirmación UAC antes de expirar. En las pruebas posteriores se midió con el overlay de pantalla y PresentMon de Intel. No se aisló el impacto del overlay en el rendimiento. Se verificaron su visibilidad en WPF, el registro del atajo, el controlador del mensaje de Windows, la actualización con la prueba local y la reproducción del CSV de Assetto Corsa mientras la ventana se ocultaba y reaparecía. No se simuló la pulsación física del teclado.
 
 ![Reproducción de tiempos del juego](overlay-replay.png)
 
 En la prueba de reproyección propia se registraron 181 actualizaciones de orientación en 3 s a 60 FPS con un máximo de 0,021406 radianes. Es una medición de la corrección enviada al shader. No se ha medido una reducción de latencia de entrada ni se integró NVIDIA Reflex 2.
+
+## Cadencia por refresco fijo
+
+En el mismo equipo se probó el perfil **Sync to fixed refresh**. Desactiva el temporizador Max Frame Rate del perfil y pide V-Sync con un intervalo entero de refrescos y frecuencia fija. El juego corrió en pantalla completa con su propia sincronización vertical activada. El perfil afecta a dos ejecutables. Se guardaron resultados y se verificó la restauración de los ajustes originales después de cada pasada.
+
+### Resultado a 60 FPS
+
+| Limitador de NVIDIA y VRR | Dos refrescos por imagen |
+| --- | --- |
+| ![Gráfico gris, intervalos irregulares](gray.png) | ![Gráfico verde, cadencia estable](green.png) |
+| ![Overlay gris](overlay-gray.png) | ![Overlay verde](overlay-green.png) |
+
+Las imágenes se generaron con el código de la aplicación reproduciendo el tramo medido. Cada gráfico contiene los últimos 180 intervalos mostrados. Los colores evalúan tolerancias. Los datos completos están en el [resumen CSV](fixed.csv). El caso de referencia con VRR se había medido sin overlay. También cambiaron los ajustes del juego y del controlador, así que esta comparación no permite atribuir toda la mejora a un ajuste aislado.
+
+| Modo | FPS mostrados | Intervalos | Descartes | Error p99 | Peor error | Mediana hasta pantalla |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 60 con VRR y temporizador | 59,987 | 3299 | 0 | 3,819 ms | 22,741 ms | 0,81 ms |
+| 60 fijo, V-Sync del juego apagado | 115,815 | 6369 | 231 | 8,437 ms | 16,713 ms | 39,42 ms |
+| 120 fijo | 119,997 | 6600 | 0 | 0,039 ms | 0,122 ms | 31,41 ms |
+| 60 fijo | 59,998 | 3300 | 0 | 0,043 ms | 0,200 ms | 64,42 ms |
+| 30 fijo, primera pasada | 29,890 | 1644 | 0 | 0,223 ms | 24,991 ms | 132,73 ms |
+| 30 fijo, repetición | 29,999 | 1650 | 0 | 0,084 ms | 0,173 ms | 131,03 ms |
+| 30 fijo, cola reducida | 29,836 | 1640 | 0 | 0,159 ms | 33,339 ms | 97,13 ms |
+
+Se usaron los segundos [15, 70) de PresentMon. La mediana de `msUntilDisplayed` mide la espera desde Present hasta la visualización estimada. La latencia total desde la entrada del jugador requiere otra medición. El error se calcula sobre cada `msBetweenDisplayChange` positivo sin descarte y respecto de 1000/FPS. El p99 puede esconder un tirón. En la primera prueba de 30 FPS hubo 16 intervalos con más de 1 ms de error.
+
+### Verificación independiente por pantalla
+
+El overlay se mantuvo abierto durante el tramo medido con V-Sync del juego activado. La captura de NVAPI registra la salida completa de vídeo. Se usaron los segundos [5, 60) de los archivos de pantalla que comenzaron unos 10 s después de PresentMon. Son ventanas de 55 s con relojes independientes. No hay correspondencia garantizada cuadro a cuadro. Las cinco consultas puntuales a NVAPI durante cada prueba indicaron VRR inactivo.
+
+| FPS | Refrescos esperados | Intervalos con el recuento esperado | Mínimo | Máximo | Error p99 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 120 | 1 | 6600 / 6600 | 8,2379 ms | 8,4291 ms | 0,0023 ms |
+| 60 | 2 | 3300 / 3300 | 16,5375 ms | 16,7967 ms | 0,0044 ms |
+| 30 | 4 | 1628 / 1644 | 33,2953 ms | 58,3343 ms | 0,0397 ms |
+| 30 repetición | 4 | 1650 / 1650 | 33,2108 ms | 33,4576 ms | 0,0059 ms |
+| 30 cola reducida | 4 | 1625 / 1641 | 33,3153 ms | 66,6681 ms | 0,0199 ms |
+
+La última pasada usó temporalmente `PRERENDERLIMIT=1` en el perfil del juego. Para esa prueba se abrió el overlay antes del juego y se analizaron los segundos [15, 70) de ambas capturas. Hay un intervalo más en el registro de pantalla. Windows informó que el overlay seguía visible en todos los sondeos. La espera mediana disminuyó, pero los errores de cadencia y el peor intervalo observado desaconsejan imponer el cambio de cola. La aplicación distribuida deja ese ajuste intacto.
+
+No faltaron muestras en esas ventanas de 55 segundos. Fuera de ellas hubo discontinuidades y cambios de cadencia. El primer registro de cada archivo carece de intervalo anterior. El recuento de refrescos fue constante en tres ventanas, pero las marcas de tiempo variaron en todas. El controlador y PresentMon no son instrumentos ópticos. No se midieron los instantes de emisión de luz de la pantalla.
+
+![Captura del overlay durante la segunda corrida de 30 FPS](panel30.png)
+
+En esta captura histórica el error máximo se calculaba sobre los últimos 180 intervalos. La versión actual conserva el pico desde el inicio del seguimiento o el cambio de límite. Incluye el arranque del juego si ya se estaba midiendo. El contador de ventanas visibles de Windows no prueba que un juego exclusivo permita verlas por encima de su imagen.
+
+![Overlay de la corrida con cola reducida, con el pico acumulado desde el arranque](panel-queue.png)
+
+### Reproducción del análisis
+
+Con los archivos crudos extraídos en una carpeta, desde el repositorio se pueden ejecutar los siguientes comandos.
+
+```powershell
+.\Tests\Compare-Sync.ps1 -Directory .\mediciones
+.\Tests\Analyze-Panel.ps1 .\mediciones\sync2-panel-verified.csv 2 120 5 60
+.\out\tests\Tests.exe session .\mediciones\repeat-60.csv 60 15 70
+.\out\tests\Tests.exe session .\mediciones\sync2game.csv 60 15 70
+```

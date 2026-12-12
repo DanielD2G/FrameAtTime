@@ -1,6 +1,10 @@
 using FrameAtTime;
 
+if (args is ["session",var csvPath,var rateText,var startText,var endText])
+    return OfflineSession.Run(csvPath,int.Parse(rateText),int.Parse(startText),int.Parse(endText));
 if (args is ["ui"]) return UiTest.Run();
+if (args is ["panel",var seconds,var fps])
+    return UiTest.Panel(int.Parse(seconds),int.Parse(fps));
 if (args is ["replay",var input]) return UiTest.Run(replay:input);
 if (args is ["overlay",var selected]) return UiTest.Run(int.Parse(selected));
 if (args is ["capture"])
@@ -30,6 +34,34 @@ if (args is ["displays"])
 }
 if (args.Length == 0)
 {
+    var stability = new Stability();
+    void Feed(int fps,int count,double value) { for (int i=0;i<count;i++) stability.Observe(fps,value); }
+    Feed(0,200,16.667);
+    if (stability.Stable) throw new Exception("Unknown target must be gray");
+    stability.Reset();
+    Feed(60,29,16.667);
+    if (stability.Stable) throw new Exception("Insufficient data");
+    Feed(60,1,16.667);
+    if (!stability.Stable) throw new Exception("Stable timing");
+    Feed(60,1,17);
+    Feed(60,179,16.667);
+    if (stability.Stable) throw new Exception("Visible spike must be gray");
+    Feed(60,1,16.667);
+    if (!stability.Stable) throw new Exception("Spike expired");
+    stability.Fault();
+    if (stability.Stable) throw new Exception("Gap or drop must be gray");
+    stability.Reset();
+    Feed(144,40,7.06);
+    if (stability.Stable) throw new Exception("Relative error");
+    Console.WriteLine("Gray/green timing transitions passed.");
+    var panel = new Display("test","LG",120,null);
+    if (panel.Divisor(60)!=2 || panel.Divisor(30)!=4 || panel.Divisor(40)!=3 || panel.Divisor(120)!=1
+        || panel.Divisor(59)!=0 || panel.Divisor(117)!=0 || panel.Divisor(0)!=0 ||
+        (panel with { Hertz = 119.88 }).Divisor(60)!=2) throw new Exception("Invalid sync divisor");
+    var flip = new PanelFlip(uint.MaxValue,1000,2);
+    if ((flip with { Token=0, Timestamp=1010 }).Since(flip) == null ||
+        (flip with { Token=1, Timestamp=1010 }).Since(flip) != null ||
+        (flip with { Token=0 }).Since(flip) != null) throw new Exception("Invalid flip interval");
     if (new Display("test","TV",119.88,null).Cap != 117 ||
         new Display("test","TV",0,null).Cap != null ||
         new VrrState(18).Description == "VRR active" || new VrrState(23).Description != "VRR active")
@@ -60,6 +92,37 @@ foreach (string arg in args)
     if (arg == "read") continue;
     if (p.Exists && (!Profiles.Managed(p) || p.Apps != 1 || p.Name != "Frame At Time - " + exe.ToLowerInvariant()))
         throw new Exception("Not an isolated test profile.");
+    if (arg == "fixed")
+    {
+        if (p.Exists || Profiles.Managed(p)) throw new Exception("Probe must have no profile initially.");
+        try
+        {
+            void Apply(int fps, int sync)
+            {
+                using var before = new Nvidia(exe);
+                Profiles.Change(exe, fps, before.Name,before.Apps,sync);
+                using var afterChange = new Nvidia(exe);
+                Show(afterChange);
+                if (afterChange.Sync != (sync == 0 ? p.Sync : SyncOverrides.Fixed(sync)) ||
+                    afterChange.Override != (sync == 0 ? fps : 0) ||
+                    (sync > 0 && Profiles.FixedRate(afterChange) != (sync,fps)))
+                    throw new Exception("Unexpected settings after change");
+            }
+            Apply(60,2);
+            Apply(30,4);
+            Apply(117,0);
+            Apply(40,3);
+            Apply(120,1);
+        }
+        finally
+        {
+            using var current = new Nvidia(exe);
+            if (Profiles.Managed(current)) Profiles.Change(exe,0,current.Name,current.Apps);
+        }
+        using var restored = new Nvidia(exe);
+        if (restored.Exists || Profiles.Managed(restored)) throw new Exception("Restore failed");
+        continue;
+    }
     Profiles.Change(exe, int.Parse(arg), p.Name, p.Apps);
     using var after = new Nvidia(exe);
     Show(after);

@@ -6,10 +6,20 @@ using System.Text.Json;
 
 namespace FrameAtTime;
 
+// NVAPI DRS values from NvApiDriverSettings.h. Null means inherit.
+internal record SyncOverrides(uint? Vsync, uint? Vrr)
+{
+    internal static SyncOverrides Fixed(int divisor) => new(divisor switch
+    {
+        1 => 0x47814940u, 2 => 0x32610244u, 3 => 0x71271021u, 4 => 0x13245256u,
+        _ => throw new ArgumentOutOfRangeException(nameof(divisor))
+    }, 4);
+}
+
 // NVAPI DRS V1 ABI, x64. No SDK redistributables or driver imports at startup.
 internal sealed unsafe class Nvidia : IDisposable
 {
-    const uint Frl = 0x10835002;
+    const uint Frl = 0x10835002, Vsync = 0x00A879CF, Vrr = 0x10A879CF;
     const int NoSetting = -160, NoApplication = -166;
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport("nvapi64.dll", EntryPoint = "nvapi_QueryInterface")]
@@ -57,14 +67,41 @@ internal sealed unsafe class Nvidia : IDisposable
     });
     [StructLayout(LayoutKind.Sequential, Size = 24)]
     struct VrrInfo { public uint Version, Flags; }
+    [StructLayout(LayoutKind.Sequential, Size = 40)]
+    struct AdaptiveInfo
+    {
+        public uint Version, MaxFrameInterval, Flags, RefreshCount;
+        public ulong LastFlip;
+        public uint Token;
+    }
+    static uint DisplayId(string device)
+    {
+        _ = Initialized.Value;
+        uint id;
+        fixed (byte* input = Encoding.ASCII.GetBytes(device + "\0"))
+            Check(((delegate* unmanaged<byte*, uint*, int>)Api(0xae457190))(input, &id));
+        return id;
+    }
+    // NV_GET_ADAPTIVE_SYNC_DATA_V1 reports output flips, not individual applications.
+    internal static Func<PanelFlip> FlipReader(string device)
+    {
+        uint id = DisplayId(device);
+        nint api = Api(0xb73d1ee9);
+        return () =>
+        {
+            var info = new AdaptiveInfo { Version = V<AdaptiveInfo>() };
+            int status = ((delegate* unmanaged<uint,AdaptiveInfo*,int>)api)(id,&info);
+            // A mode switch can leave the output with no current flip.
+            if (status == -121) return default;
+            Check(status);
+            return new PanelFlip(info.Token,info.LastFlip,info.RefreshCount);
+        };
+    }
     internal static VrrState? ReadVrr(string device)
     {
         try
         {
-            _ = Initialized.Value;
-            uint id;
-            fixed (byte* input = Encoding.ASCII.GetBytes(device + "\0"))
-                if (((delegate* unmanaged<byte*, uint*, int>)Api(0xae457190))(input, &id) != 0) return null;
+            uint id = DisplayId(device);
             var info = new VrrInfo { Version = V<VrrInfo>() };
             return ((delegate* unmanaged<uint, VrrInfo*, int>)Api(0xdf8fda57))(id, &info) == 0
                 ? new VrrState(info.Flags) : null;
@@ -78,6 +115,7 @@ internal sealed unsafe class Nvidia : IDisposable
     public uint Apps { get; private set; }
     public uint Settings { get; private set; }
     public int? Override { get; private set; }
+    public SyncOverrides Sync { get; private set; } = new(null,null);
     public int Effective { get; private set; }
     public bool Exists => handle != 0;
     public Nvidia(string filename)
@@ -110,18 +148,35 @@ internal sealed unsafe class Nvidia : IDisposable
             Name = new string(info.Name);
             Apps = info.Apps;
             Settings = info.Settings;
-            var setting = new Setting { Version = V<Setting>() };
-            code = ((delegate* unmanaged<nint, nint, uint, Setting*, int>)Api(0x73bf8338))(session, p, Frl, &setting);
-            if (code == NoSetting) return;
-            Check(code);
-            Effective = (int)setting.Value;
-            if (setting.Location == 0 && setting.IsPredefined == 0) Override = Effective;
+            Override = (int?)Read(Frl,out var effective);
+            Effective = (int)effective;
+            Sync = new(Read(Vsync,out _), Read(Vrr,out _));
         }
         catch { Dispose(); throw; }
     }
-    public void Save(int? fps, bool removeCreated = false)
+    uint? Read(uint id,out uint effective)
     {
-        if ((fps is <20 or >1000) && !(fps == 0 && Exists)) throw new ArgumentOutOfRangeException(nameof(fps));
+        var setting = new Setting { Version = V<Setting>() };
+        int code = ((delegate* unmanaged<nint,nint,uint,Setting*,int>)Api(0x73bf8338))(session,handle,id,&setting);
+        effective = setting.Value;
+        if (code == NoSetting) return null;
+        Check(code);
+        return setting.Location == 0 && setting.IsPredefined == 0 ? setting.Value : null;
+    }
+    void Write(uint id,uint? value,uint? current)
+    {
+        if (value == current) return;
+        if (!value.HasValue)
+            Check(((delegate* unmanaged<nint,nint,uint,int>)Api(0xe4a26362))(session,handle,id));
+        else
+        {
+            var setting = new Setting { Version = V<Setting>(), Id = id, Value = value.Value };
+            Check(((delegate* unmanaged<nint,nint,Setting*,int>)Api(0x577dd202))(session,handle,&setting));
+        }
+    }
+    public void Save(int? fps, bool removeCreated = false, SyncOverrides? sync = null)
+    {
+        if ((fps is <20 or >1000) && !(fps == 0 && (Exists || sync != null))) throw new ArgumentOutOfRangeException(nameof(fps));
         if (!Exists)
         {
             if (fps == null) return;
@@ -134,15 +189,20 @@ internal sealed unsafe class Nvidia : IDisposable
             Check(((delegate* unmanaged<nint, nint, ApplicationInfo*, int>)Api(0x4347a9de))(session, p, &app));
             handle = p;
         }
-        if (fps != null)
-        {
-            var setting = new Setting { Version = V<Setting>(), Id = Frl, Value = (uint)fps };
-            Check(((delegate* unmanaged<nint, nint, Setting*, int>)Api(0x577dd202))(session, handle, &setting));
-        }
-        else if (removeCreated && Apps == 1 && Settings == 1 && Name == "Frame At Time - " + exe && Override.HasValue)
+        int owned = (Override.HasValue ? 1 : 0) + (sync != null && Sync.Vsync.HasValue ? 1 : 0)
+            + (sync != null && Sync.Vrr.HasValue ? 1 : 0);
+        if (removeCreated && fps == null && (sync is null or { Vsync:null, Vrr:null }) && Apps == 1 && Settings == owned &&
+            Name == "Frame At Time - " + exe && Override.HasValue)
             Check(((delegate* unmanaged<nint, nint, int>)Api(0x17093206))(session, handle));
-        else if (Override.HasValue)
-            Check(((delegate* unmanaged<nint, nint, uint, int>)Api(0xe4a26362))(session, handle, Frl));
+        else
+        {
+            Write(Frl,(uint?)fps,(uint?)Override);
+            if (sync != null)
+            {
+                Write(Vsync,sync.Vsync,Sync.Vsync);
+                Write(Vrr,sync.Vrr,Sync.Vrr);
+            }
+        }
         Check(((delegate* unmanaged<nint, int>)Api(0xfcbc7e14))(session));
     }
     public void Dispose()
@@ -154,7 +214,15 @@ internal sealed unsafe class Nvidia : IDisposable
 
 internal static class Profiles
 {
-    record Snapshot(string Name, string Exe, bool Created, int? Original, int? Previous, int Last);
+    record SyncBackup(SyncOverrides Original, SyncOverrides Previous, SyncOverrides Last, int Divisor, int Target);
+    record Snapshot(string Name, string Exe, bool Created, int? Original, int? Previous, int Last, SyncBackup? Sync = null);
+    public static (int divisor, int target)? FixedRate(Nvidia p)
+    {
+        string file = Backup(p.Name);
+        if (!File.Exists(file)) return null;
+        var s = JsonSerializer.Deserialize<Snapshot>(File.ReadAllText(file))?.Sync;
+        return s is { Divisor: > 0 } && p.Override == 0 && s.Last == p.Sync ? (s.Divisor,s.Target) : null;
+    }
     static readonly string Folder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FrameAtTime", "Profiles");
     static string Backup(string name) => Path.Combine(Folder,
@@ -177,9 +245,10 @@ internal static class Profiles
         return names.Distinct(StringComparer.OrdinalIgnoreCase).Order().ToArray();
     }
 
-    public static void Change(string exe, int fps, string expectedName, uint expectedApps)
+    public static void Change(string exe, int fps, string expectedName, uint expectedApps, int divisor = 0)
     {
         if (fps != 0 && (fps < 20 || fps > 1000)) throw new ArgumentOutOfRangeException(nameof(fps));
+        if (divisor is < 0 or > 4 || (fps == 0 && divisor != 0)) throw new ArgumentOutOfRangeException(nameof(divisor));
         using var guard = new Mutex(false, @"Local\FrameAtTime.Profiles");
         try { if (!guard.WaitOne(3000)) throw new IOException("Driver is busy."); }
         catch (AbandonedMutexException) { }
@@ -193,12 +262,16 @@ internal static class Profiles
             if (state != null && (state.Name != p.Name ||
                 (p.Override != state.Last && p.Override != state.Previous && !(fps == 0 && p.Override == state.Original))))
                 throw new IOException("The NVIDIA profile changed externally. No changes made. Backup: " + file);
+            if (state?.Sync is { } tracked && p.Sync != tracked.Last && p.Sync != tracked.Previous &&
+                !(fps == 0 && p.Sync == tracked.Original))
+                throw new IOException("External change to V-Sync or VRR. No changes made. Backup: " + file);
             if (fps == 0)
             {
                 if (state == null) throw new IOException("No limit to restore for this profile.");
-                if (p.Override != state.Original) p.Save(state.Original, state.Created);
+                if (p.Override != state.Original || (state.Sync != null && p.Sync != state.Sync.Original))
+                    p.Save(state.Original, state.Created, state.Sync?.Original);
                 using var restored = new Nvidia(exe);
-                if (restored.Override != state.Original) throw new IOException("Could not verify the original limit.");
+                if (restored.Override != state.Original || (state.Sync != null && restored.Sync != state.Sync.Original)) throw new IOException("Could not verify the original limit.");
                 File.Delete(file);
                 return;
             }
@@ -209,11 +282,17 @@ internal static class Profiles
                 File.WriteAllText(file + ".tmp", JsonSerializer.Serialize(s));
                 File.Move(file + ".tmp", file, true);
             }
-            Write(state with { Previous = p.Override, Last = fps });
-            p.Save(fps);
+            // Do not stack an asynchronous FPS timer on top of hardware sync.
+            int limit = divisor == 0 ? fps : 0;
+            SyncOverrides? sync = divisor == 0 ? state.Sync?.Original : SyncOverrides.Fixed(divisor);
+            var journal = sync == null ? null : new SyncBackup(state.Sync?.Original ?? p.Sync,p.Sync,sync,divisor,fps);
+            Write(state with { Previous = p.Override, Last = limit, Sync = journal });
+            p.Save(limit,sync:sync);
             using var verify = new Nvidia(exe);
-            if (verify.Name != p.Name || verify.Override != fps) throw new IOException("Could not verify the saved FPS limit.");
-            Write(state with { Previous = fps, Last = fps });
+            if (verify.Name != p.Name || verify.Override != limit || (sync != null && verify.Sync != sync))
+                throw new IOException("Could not verify all NVIDIA settings. Use Restore before retrying.");
+            Write(state with { Previous = limit, Last = limit,
+                Sync = divisor == 0 ? null : journal! with { Previous = sync! } });
         }
         finally { guard.ReleaseMutex(); }
     }

@@ -6,7 +6,7 @@
       </Grid.RowDefinitions>
       <DockPanel>
         <TextBlock Text="Ctrl + Alt + F" Name="Shortcut" DockPanel.Dock="Right" FontSize="12" Foreground="#B9C5C1"/>
-        <TextBlock Name="SourceLabel" FontSize="13" FontWeight="SemiBold" Foreground="#52E5BA" TextTrimming="CharacterEllipsis" Margin="0,0,10,0"/>
+        <TextBlock Name="SourceLabel" FontSize="13" FontWeight="SemiBold" Foreground="Silver" TextTrimming="CharacterEllipsis" Margin="0,0,10,0"/>
       </DockPanel>
       <DockPanel Grid.Row="1">
         <TextBlock Name="Timing" DockPanel.Dock="Right" FontSize="18" FontWeight="Medium" VerticalAlignment="Center"/>
