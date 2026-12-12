@@ -47,6 +47,17 @@ if (args.Length == 0)
         output.Reused != 1 || output.Misses != 1 || output.Gaps != 2 ||
         output.Read("30,0,33.3,999,0,4,108,319,319,1327666") != null || output.Gaps != 0)
         throw new Exception("DXGI refresh verification failed");
+    var absolute = new OutputStats();
+    if (absolute.Read("60,0.10,16.6,100000,0,2,23,30,30,183333,2,183800,10000000,24,100000,110") != null ||
+        absolute.Read("60,0.12,16.7,266666,0,2,24,32,32,350000,2,350100,10000000,25,266666,80")
+            is not { Fault:false, Shown:>0 } ||
+        absolute.Read("60,0.14,16.6,350001,0,2,25,34,34,516667,2,516800,10000000,26,433333,150")
+            is not { Fault:true, Shown:>0 } || absolute.UnevenSource != 1 || absolute.SpreadUs != 0 ||
+        absolute.Read("60,.16,16.7,516668,0,2,26,36,36,683337,2,683500,10000000,27,516668,90") == null ||
+        absolute.SpreadUs != 3e6/System.Diagnostics.Stopwatch.Frequency ||
+        absolute.Read("30,.18,16.6,683335,0,4,27,38,38,850004,2,850300,10000000,28,683335,90") != null ||
+        absolute.SpreadUs != null)
+        throw new Exception("QPC trace parser did not preserve a source timing fault");
     var stability = new Stability();
     void Feed(int fps,int count,double value) { for (int i=0;i<count;i++) stability.Observe(fps,value); }
     Feed(0,200,16.667);

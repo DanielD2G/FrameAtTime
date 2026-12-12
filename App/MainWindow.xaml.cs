@@ -279,7 +279,7 @@ public partial class MainWindow : Window
         Hud.Reset("Paced window · DXGI",fps,true);
         Hud.Show();
         Status.Text = $"Paced window: {Path.GetFileName(path)}";
-        Status.ToolTip = "Apply changes output only. The game renders at its own rate.";
+        Status.ToolTip = "Apply changes output only. Δ is the difference between the longest and shortest measured DXGI intervals at this rate.";
         Stats.Text = "Starting window capture…";
         Stats.ToolTip = file;
     }
@@ -707,8 +707,11 @@ public partial class MainWindow : Window
         {
             Plot.InvalidateVisual();
             Hud.UpdateStats();
+            var spread = output.SpreadUs is double us ? (us < 1000
+                ? FormattableString.Invariant($"Δ {us:F1} µs")
+                : FormattableString.Invariant($"Δ {us/1000:F3} ms")) : "Δ —";
             Stats.Text = Plot.Mean is double dt
-                ? FormattableString.Invariant($"{1000/dt:F2} FPS  |  {dt:F4} ms  |  DXGI sync")
+                ? FormattableString.Invariant($"{1000/dt:F2} FPS  |  {dt:F4} ms  |  {spread}")
                 : "Waiting for consecutive DXGI timestamps…";
             Hud.Detail.Text = $"{output.Reused} reused · {output.UnevenSource} uneven · {output.Misses} off · {output.Gaps} gaps";
             return;

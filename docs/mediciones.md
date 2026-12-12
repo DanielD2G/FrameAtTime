@@ -138,7 +138,7 @@ Las siguientes pruebas usan una espera de hasta 2 ms si al despertar sólo hay u
 
 ### Cambio de 60 a 30 FPS sin reiniciar el juego
 
-La prueba Direct3D propia validó el cambio desde el botón Apply. En el juego se envió el mismo cambio al proceso de salida por su entrada estándar a los 25 s. Se midieron [15, 30) y [40, 55) en la pantalla y en PresentMon, y [5, 20) y [30, 45) en la salida. Se guardaron las pasadas completas, incluido el arranque. Este [CSV](window.csv) reúne los resultados de las cinco pruebas comerciales con datos de salida.
+La prueba Direct3D propia validó el cambio desde el botón Apply. En el juego se envió el mismo cambio al proceso de salida por su entrada estándar a los 25 s. Se midieron [15, 30) y [40, 55) en la pantalla y en PresentMon, y [5, 20) y [30, 45) en la salida. Se guardaron las pasadas completas, incluido el arranque. Este [CSV](window.csv) reúne las pruebas comerciales con datos de salida, incluida la comprobación adicional con reloj absoluto.
 
 | Método | Pasos de origen irregulares a 60 | A 30 | Intervalos de pantalla correctos a 60 | A 30 |
 | --- | ---: | ---: | ---: | ---: |
@@ -150,7 +150,29 @@ El selector de la versión distribuida usa el último refresco sincronizado para
 
 La versión `transition` guarda el primer cuadro del cambio y distingue el intervalo solicitado del que sigue en tránsito. En la traza completa, los dos pasos de transición todavía avanzaron dos refrescos cada uno. Los siguientes 749 pasos avanzaron cuatro cada uno sin huecos de DXGI, capturas reutilizadas ni saltos enteros de refresco en las marcas de origen. En la fase anterior de 60 FPS hubo una reutilización en la primera fila, tres huecos de DXGI, un error de refresco y nueve pasos de origen irregulares entre filas. La prueba no garantiza que todas las máquinas tengan exactamente dos pasos en tránsito.
 
-En los 15 s comparables de 30 FPS de la última prueba, la lectura de pantalla estuvo entre 33,3283 y 33,3400 ms. Las diferencias de DXGI estuvieron entre 33,3334 y 33,3356 ms. PresentMon registró 425 intervalos, cero descartes marcados y un error máximo de 400,02 ms. La lectura de pantalla registró 450 intervalos sin huecos en ese tramo, pero el seguimiento completo reportó 538 discontinuidades incluyendo el arranque y el cierre. Estas discrepancias siguen abiertas. Ninguna prueba demuestra variación cero en milisegundos o mide ópticamente la pantalla.
+En los 15 s comparables de 30 FPS de la última prueba, la lectura de pantalla estuvo entre 33,3283 y 33,3400 ms. Las diferencias de DXGI estuvieron entre 33,3334 y 33,3356 ms. PresentMon registró 425 intervalos, cero descartes marcados y un error máximo de 400,02 ms. La lectura de pantalla registró 450 intervalos sin huecos en ese tramo, pero el seguimiento completo reportó 538 discontinuidades incluyendo el arranque y el cierre. La sección siguiente contrasta los saltos de PresentMon con los otros dos registros. Ninguna prueba demuestra variación cero en milisegundos o mide ópticamente la pantalla.
+
+### Comprobación con reloj absoluto
+
+En la pasada final (`qpc`) se añadió una reserva inicial de dos refrescos antes de mostrar la copia y una espera limitada para recoger una captura pendiente. La salida conserva el identificador de envío, su instante QPC y la marca de sincronización de DXGI. El benchmark volvió a pasar de 60 a 30 FPS con V-Sync del juego y con el overlay abierto. Se restauraron los dos archivos de configuración del juego. No hubo cambios en los perfiles del controlador.
+
+| Comprobación en las mismas ventanas de 15 s | 60 FPS | 30 FPS |
+| --- | ---: | ---: |
+| Intervalos correctos según DXGI | 899 / 899 | 449 / 449 |
+| Pasos irregulares de origen | 0 | 0 |
+| Intervalos con el recuento esperado según NVAPI | 899 / 899 | 450 / 450 |
+| Diferencia entre mínimo y máximo de DXGI | 0,0018 ms | 0,0021 ms |
+| Mínimo y máximo de NVAPI | 16,6547–16,6795 ms | 33,3248–33,3436 ms |
+| Error p99 de pantalla | 0,00423 ms | 0,00237 ms |
+| Intervalos registrados por PresentMon | 898 | 447 |
+
+**Prueba completa de salida.** Se analizaron 2234 pasos entre 2235 filas. Los primeros seis tuvieron alguna anomalía. Se encontraron cuatro pares incompletos de medición, un recuento de refrescos incorrecto y cinco pasos irregulares de la fuente. Estas categorías se pueden superponer. PresentMon marcó tres descartes en el arranque. El último fallo detectado ocurrió a los 0,1312064 s. El registro de pantalla incluye también los segundos previos y posteriores al proceso de salida. En toda esa captura hubo 525 discontinuidades, incluidas las registradas fuera del período de salida.
+
+Los siguientes 2228 pasos consecutivos coincidieron con la cadencia solicitada, incluidos los dos intervalos pendientes durante el cambio. Se comprobó la secuencia de identificadores y refrescos de DXGI, el avance temporal de la fuente, el token y el recuento de refrescos en la pantalla. No hubo reutilizaciones en la traza. La diferencia entre los relojes emparejados fue como máximo 80,4 µs en esta secuencia. Hubo 33 duraciones distintas de DXGI para dos refrescos y 21 para cuatro. La medición descarta la hipótesis de tiempos idénticos en milisegundos.
+
+**Eventos ausentes en PresentMon.** Se comparó `--qpc_time` con las llamadas a Present del proceso de salida. Las 2227 filas de PresentMon tuvieron correspondencia única con envíos registrados, con una diferencia máxima de 45,1 µs. Faltaron ocho filas en cinco tramos. Para cada hueco se cruzó el identificador de envío con la presentación que DXGI informó después y se buscó el cambio de imagen de NVAPI a menos de 250 µs. Se verificaron los 13 intervalos entre los extremos de los cinco huecos, sin pérdidas de secuencia ni cambios irregulares de refresco. Esto indica cobertura incompleta del CSV. No establece el motivo de la pérdida ni mide la emisión de luz. [Cruce por intervalo](qpc-gaps.csv).
+
+En la pasada anterior (`transition`) sólo había tiempos relativos de llamada. Se alinearon las primeras llamadas y se comprobó el resto con un margen de 250 µs. Las 2207 filas de PresentMon se alinearon con 2236 registros de salida y faltaron 29. La aparente pausa de 433,35 ms coincide con 13 intervalos consecutivos de cuatro refrescos y 12 filas ausentes de PresentMon. Es una correspondencia temporal y tiene menos fuerza que la comprobación con identificadores de envío. [Resultados de alineación relativa](transition-gaps.csv).
 
 ### Cómo auditar los intervalos
 
@@ -159,6 +181,9 @@ En el ZIP de datos, los archivos `*-pm.csv` son de PresentMon, `*-panel.csv` de 
 ```powershell
 .\Compare-Output.ps1 .
 .\Analyze-Transition.ps1 transition-output.csv
+.\Compare-Presents.ps1 transition -Relative -Verbose
+.\Compare-Presents.ps1 qpc -Verbose
+.\Verify-Cadence.ps1 qpc
 .\Analyze-Output.ps1 sync-output.csv 60 120 5 45 10000000
 .\Analyze-Panel.ps1 sync-panel.csv 2 120 15 55
 .\Analyze.ps1 sync-pm.csv 60 15 55

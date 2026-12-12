@@ -43,6 +43,8 @@ Una segunda sesión de Frame At Time no puede tomar la misma ventana. Los primer
 
 Se usa [Windows Graphics Capture](https://learn.microsoft.com/windows/win32/api/windows.graphics.capture.interop/nf-windows-graphics-capture-interop-igraphicscaptureiteminterop-createforwindow) para la ventana seleccionada y [una cola DXGI de un cuadro](https://learn.microsoft.com/windows/win32/api/dxgi1_3/nf-dxgi1_3-idxgiswapchain2-getframelatencywaitableobject) para la salida. Las imágenes se procesan en memoria. Sólo se guarda telemetría en `Captures\output-*.csv`. El gráfico usa marcas de sincronización consecutivas de [DXGI](https://learn.microsoft.com/windows/win32/api/dxgi/ns-dxgi-dxgi_frame_statistics) cuando coinciden con los refrescos de presentación.
 
+La ventana principal muestra **Δ**, la diferencia entre el mayor y el menor intervalo válido de DXGI desde que empezó la tasa actual. Incluye los saltos medibles del arranque. Excluye pares sin marcas válidas y pasos pendientes de la tasa anterior. Una línea visualmente plana puede tener una Δ positiva.
+
 El overlay cuenta reutilizaciones de la última captura (`reused`), saltos temporales de la fuente superiores a medio refresco respecto del objetivo (`uneven`), intervalos de salida con un número incorrecto de refrescos (`off`) y mediciones incompletas (`gaps`). Los contadores se reinician al cambiar la tasa. Una captura nueva puede contener los mismos píxeles. En modo compuesto Windows puede descartar cuadros o devolver estadísticas incompletas.
 
 ### Juegos y anti-cheat

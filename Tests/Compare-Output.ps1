@@ -9,6 +9,8 @@ foreach ($case in @(
     @{Name='aligned'; Target=30; Start=40; End=55}
     @{Name='transition'; Target=60; Start=15; End=30}
     @{Name='transition'; Target=30; Start=40; End=55}
+    @{Name='qpc'; Target=60; Start=15; End=30}
+    @{Name='qpc'; Target=30; Start=40; End=55}
 )) {
     $base = Join-Path $Directory $case.Name
     $t = $case.Target

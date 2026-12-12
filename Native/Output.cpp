@@ -116,7 +116,7 @@ static int run(HWND source, DWORD pid, int initial) {
     // both the requested and the expected interval in the raw recording.
     auto queued = divisor(hz,initial);
     auto expected = queued;
-    std::puts("fps,time_s,present_ms,source_ticks,reused,refreshes,present_id,present_refresh,sync_refresh,sync_qpc,expected_step");
+    std::puts("fps,time_s,present_ms,source_ticks,reused,refreshes,present_id,present_refresh,sync_refresh,sync_qpc,expected_step,present_qpc,qpc_hz,submit_id,wanted_ticks,wait_us");
     std::fflush(stdout);
     while (target && matches(source,pid)) {
         DWORD pending = 0;
@@ -141,7 +141,13 @@ static int run(HWND source, DWORD pid, int initial) {
             visible = false;
             previous = 0;
             anchor = 0;
+            lastSource = 0;
             if (pendingFrame) { pendingFrame.Close(); pendingFrame = nullptr; }
+            for (int i=0;i<8;++i) {
+                auto stale = pool.TryGetNextFrame();
+                if (!stale) break;
+                stale.Close();
+            }
             lastFresh = now();
             Sleep(40);
             continue;
@@ -155,23 +161,39 @@ static int run(HWND source, DWORD pid, int initial) {
         const auto count = divisor(hz,rate);
         if (!count) return 4;
         if (!previous) expected = queued = count;
+        // Do not spend the first presentation slot on a blank buffer.
+        if (!visible && !pendingFrame) {
+            pendingFrame = pool.TryGetNextFrame();
+            if (!pendingFrame) {
+                if (now()-lastFresh>freq) return 11;
+                WaitForSingleObject(available->get(),20);
+                continue;
+            }
+            // Let the capture pool fill before taking over the game window.
+            // Present can initially wake before the first vblank.
+            Sleep(static_cast<DWORD>((2000+hz-1)/hz));
+        }
         if (WaitForSingleObjectEx(ready.get(),500,FALSE)!=WAIT_OBJECT_0) return 10;
+        const auto wake = now();
         bool fresh = false;
-        bool waited = false;
         // Select the frame for a specific refresh, not whichever frame happened
         // to arrive just before this thread woke. Keep one refresh of headroom.
         const Tick period = 10'000'000LL/hz;
-        const Tick wanted = anchor && anchor>=lastSource-2*period
-            ? anchor+(expected-1)*period : 0;
-        const Tick earliest = wanted ? wanted-period/2 : lastSource+(2*count-1)*period/2;
+        const Tick predicted = anchor+(expected-1)*period;
+        const Tick wanted = !previous ? 0 :
+            anchor && predicted > lastSource+period/2 ? predicted : lastSource+expected*period;
+        const Tick earliest = wanted-period/2;
+        // Bound capture waits to less than half a refresh, even when an old
+        // notification arrives after its frame has already been consumed.
+        const Tick deadline = wake + std::min(freq/250,freq/(2*hz));
         Direct3D11CaptureFrame chosen{nullptr};
         Tick selected = lastSource;
-        ResetEvent(available->get());
         for (int i=0; i<8; ++i) {
             auto frame = pendingFrame ? std::move(pendingFrame) : pool.TryGetNextFrame();
-            if (!frame && !waited && (!fresh || selected < earliest)) {
-                waited = true;
-                if (WaitForSingleObject(available->get(),2)==WAIT_OBJECT_0) frame = pool.TryGetNextFrame();
+            while (!frame && (!fresh || selected < earliest)) {
+                const auto ms = (deadline-now())*1000/freq;
+                if (ms<=0 || WaitForSingleObject(available->get(),static_cast<DWORD>(ms))!=WAIT_OBJECT_0) break;
+                frame = pool.TryGetNextFrame();
             }
             if (!frame) break;
             const auto ticks = frame.SystemRelativeTime().count();
@@ -186,7 +208,7 @@ static int run(HWND source, DWORD pid, int initial) {
                 chosen = std::move(frame);
                 selected = ticks;
                 fresh = true;
-                if (wanted && selected>=earliest) break;
+                if (selected>=earliest) break;
             } else frame.Close();
         }
         if (chosen) {
@@ -198,11 +220,7 @@ static int run(HWND source, DWORD pid, int initial) {
             lastFresh = now();
         }
         if (now() - lastFresh > freq) return 11;
-        if (!visible && !fresh) {
-            // The first wait consumed a queue slot. Present to the hidden surface to release it.
-            check_hresult(chain->Present(1,0));
-            continue;
-        }
+        if (!visible && !fresh) return 11;
         context->CopyResource(back.get(),latest.get());
         auto above = GetWindow(source,GW_HWNDPREV);
         if (!visible || !EqualRect(&position,&rect) || above != output) {
@@ -215,6 +233,8 @@ static int run(HWND source, DWORD pid, int initial) {
         }
         const auto stamp = now();
         check_hresult(chain->Present(count,0));
+        UINT submitted = 0;
+        if (FAILED(chain->GetLastPresentCount(&submitted))) submitted = 0;
         DXGI_FRAME_STATISTICS stats{};
         if (FAILED(chain->GetFrameStatistics(&stats))) stats = {};
         const auto sync = stats.SyncQPCTime.QuadPart;
@@ -222,9 +242,10 @@ static int run(HWND source, DWORD pid, int initial) {
             std::abs(stamp-sync) < freq*2*count/hz
             ? (sync/freq)*10'000'000LL+(sync%freq)*10'000'000LL/freq : 0;
         if (previous) {
-            if (std::printf("%d,%.7f,%.7f,%lld,%d,%u,%u,%u,%u,%lld,%u\n",rate,double(stamp-start)/freq,
+            if (std::printf("%d,%.7f,%.7f,%lld,%d,%u,%u,%u,%u,%lld,%u,%lld,%lld,%u,%lld,%lld\n",rate,double(stamp-start)/freq,
                 double(stamp-previous)*1000.0/freq,lastSource,!fresh,count,stats.PresentCount,
-                stats.PresentRefreshCount,stats.SyncRefreshCount,stats.SyncQPCTime.QuadPart,expected)<0 || std::fflush(stdout)) break;
+                stats.PresentRefreshCount,stats.SyncRefreshCount,stats.SyncQPCTime.QuadPart,expected,
+                stamp,freq,submitted,wanted,(stamp-wake)*1'000'000/freq)<0 || std::fflush(stdout)) break;
         }
         expected = queued;
         queued = count;
