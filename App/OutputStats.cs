@@ -15,6 +15,7 @@ internal sealed class OutputStats
     public double? SpreadUs => observed >= 2
         ? (longest-shortest)*1e6/Stopwatch.Frequency : null;
     public int Reused { get; private set; }
+    public int Warped { get; private set; }
     public int UnevenSource { get; private set; }
     public int Gaps { get; private set; }
     public int Misses { get; private set; }
@@ -22,7 +23,8 @@ internal sealed class OutputStats
     public Sample? Read(string line)
     {
         var fields = line.Split(',');
-        if (fields.Length is not (10 or 11 or 16) || !int.TryParse(fields[0],out var fps) ||
+        if (fields.Length is not (10 or 11 or 16 or 17) ||
+            fields.Length==17 && fields[16] is not ("0" or "1") || !int.TryParse(fields[0],out var fps) ||
             !long.TryParse(fields[3],out long nextSource) || nextSource <= 0 ||
             !double.TryParse(fields[2],CultureInfo.InvariantCulture,out var present) ||
             !double.IsFinite(present) || present <= 0 || fields[4] is not ("0" or "1") ||
@@ -34,12 +36,13 @@ internal sealed class OutputStats
         if (rate != fps)
         {
             rate = fps;
-            Reused = UnevenSource = Gaps = Misses = Samples = 0;
+            Warped = Reused = UnevenSource = Gaps = Misses = Samples = 0;
             shortest = long.MaxValue;
             longest = observed = 0;
             clock = 0;
         }
         var repeated = fields[4] == "1";
+        if(fields.Length==17 && fields[16]=="1") Warped++;
         if (repeated) Reused++;
         bool uneven = Samples > 0 && Math.Abs((nextSource-source)*fps*count/1e7-step) > .5;
         if (uneven && !repeated) UnevenSource++;

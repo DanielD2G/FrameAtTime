@@ -72,7 +72,31 @@ Frame At Time no inyecta DLL, no modifica archivos del juego y no clasifica la p
 
 **G-SYNC / VRR** consulta cada segundo las pantallas activas y la [información VRR de NVIDIA](https://github.com/NVIDIA/nvapi/blob/51e5aae4bc40c3ccd3fb7d4dfd94256e7bfc496e/nvapi.h). Pulsá el nombre para cambiar de pantalla. Que el panel esté en modo VRR no prueba que el juego lo esté usando. El botón VRR sugiere 3 FPS debajo de la frecuencia redondeada. Es un margen práctico editable. **Half** sugiere la mitad de la frecuencia. Usá **Apply** para guardar el límite. La utilidad no cambia la configuración global de G-SYNC. [Activación desde NVIDIA](https://www.nvidia.com/content/Control-Panel-Help/vLatest/en-us/mergedProjects/Display/To_use_variable_refresh_rates.htm).
 
-**Late warp experiment** muestra dos vistas de la misma escena propia de Direct3D 11. Mové el cursor dentro de la demo para girar la cámara. La vista derecha remuestrea el giro horizontal al final de la espera y reproyecta los rayos de cámara sobre una textura con margen. La corrección máxima es 0,09 radianes. No corrige traslación, oclusiones ni objetos en movimiento. Es una prueba local independiente de [NVIDIA Reflex 2](https://www.nvidia.com/en-us/geforce/news/reflex-2-frame-warp-available-now-in-the-finals/). Ver la [investigación sobre DLSS, Reflex y Frame Warp](docs/rtx.md) para opciones de integración mediante plugins y sus límites.
+### DLSS y generación de cuadros en juegos compatibles
+
+Elegí el ejecutable con los cuatro cuadrados. Si el controlador ya tiene un perfil para ese juego, abrí **DLSS driver settings…**. Elegí Quality, DLAA, Balanced o Performance y un multiplicador de 2× a 6× si el título y la GPU lo admiten. Guardá y reiniciá el juego con la función correspondiente habilitada dentro del juego. La lectura posterior verifica los valores del perfil. El juego o el controlador pueden ignorarlos. Consultá la [lista de compatibilidad de NVIDIA](https://www.nvidia.com/en-eu/geforce/news/nvidia-rtx-games-engines-apps/).
+
+![Configuración por juego](docs/dlss-profile.png)
+
+**Original** restaura cada grupo a los valores anteriores al primer cambio. Elegí Original en las dos filas y pulsá **Restore original DLSS settings** para deshacer todo. Los ajustes afectan a todos los ejecutables del perfil. El respaldo se guarda por separado en `%LOCALAPPDATA%\FrameAtTime\DLSS`. Si Frame At Time creó el perfil al aplicar un límite de FPS, restaurá primero DLSS y luego el límite. El programa nunca instala DLL en la carpeta del juego.
+
+### RTX studio y Reflex
+
+Escribí los FPS de **renderizado** y elegí **RTX studio · DLSS + Reflex…**. La escena propia usa D3D12 y Streamline. Ofrece resolución nativa, DLSS Quality, DLAA, Reflex con Boost opcional y generación de cuadros. El número pedido es el objetivo base. En una pantalla de 120 Hz con RTX 5080 podés probar 30 FPS y 4×. Mantené la escena enfocada. **Apply** cambia el límite en vivo. La gráfica mide las llamadas a Present de la escena. El multiplicador del overlay es la media de hasta 60 recuentos informados por Streamline. Una pérdida de foco puede suspender la generación. El CSV `Captures\rtx-*.csv` registra cada intervalo y la resolución interna.
+
+![Panel RTX](docs/rtx.png)
+
+El código de integración para motores propios está en [RtxHost.hpp](Native/RtxHost.hpp). Reflex controla la cola del proceso que crea el dispositivo. El modo externo no controla el bucle de simulación de otro proceso. Consultá [pruebas y límites](docs/rtx.md).
+
+### Reproyección de cámara
+
+**Late warp experiment** compara dos vistas de la misma escena D3D11. La derecha corrige giro horizontal y vertical al final de la espera con una rotación máxima de 0,065 radianes. El retículo se dibuja después.
+
+**Window warp · Mouse look…** está disponible al elegir una ventana abierta. Usa la última captura SDR y presenta por defecto a la frecuencia del monitor. Configurá el campo horizontal de visión, las cuentas del mouse necesarias para girar 360° y una estimación del tiempo entre entrada y captura. Con **Cursor in window** se usan píxeles de desplazamiento del cursor dentro del área cliente. El seguimiento sólo funciona con la ventana seleccionada en primer plano. La pantalla pierde un 4 % por borde para dar margen al giro. El HUD del juego se desplaza con la escena. Si ves oscilaciones, revisá la sensibilidad y el retraso o elegí **Stop paced output**.
+
+![Controles de reproyección externa](docs/window-warp.png)
+
+El contador `warped` indica cuántas salidas recibieron corrección angular. `reused` cuenta cuántas usaron una captura previa. A 30 FPS de origen y 120 Hz de salida se espera reutilización y el gráfico puede permanecer gris. El archivo registra tiempos y un indicador de corrección por cuadro. No guarda coordenadas ni imágenes. Esta reproyección estima la rotación, no conoce la profundidad, traslación, objetos dinámicos ni oclusiones. Es independiente de [NVIDIA Reflex 2 Frame Warp](https://www.nvidia.com/en-us/geforce/news/reflex-2-frame-warp-available-now-in-the-finals/). Usá estas funciones sólo donde el juego permita capturas y superposiciones.
 
 ## Integración en un motor propio
 
@@ -98,6 +122,8 @@ Hace falta Windows x64, .NET 8 SDK y Visual Studio 2022 Build Tools con C++ x64 
 .\Tests\Get-PresentMon.ps1
 .\out\FrameAtTime.exe
 ```
+
+Para incluir el módulo opcional RTX al compilar, ejecutá `.\Tests\Get-Streamline.ps1` antes de `.\build.cmd`. En la distribución ZIP, ejecutá `.\Get-Streamline.ps1 -Destination .` desde la carpeta extraída para descargar el runtime oficial. Se verifica el SHA-256 del archivo de [Streamline 2.14.16](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16) y las firmas de NVIDIA. El SDK y sus bibliotecas conservan sus licencias propias y quedan fuera del repositorio. Los controles de perfiles y la reproyección externa funcionan sin el paquete RTX.
 
 El build ejecuta pruebas deterministas del reloj, política de sesión y parser CSV. Para consultar la frecuencia de escritorio, la señal nominal del monitor y el reloj de medición sin abrir ventanas ni tocar perfiles, usá `.\out\FrameAtTime.Output.exe --signal`.
 

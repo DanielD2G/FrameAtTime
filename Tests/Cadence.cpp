@@ -1,11 +1,24 @@
 #include "../Native/FramePacer.hpp"
 #include "../Native/Refresh.hpp"
+#include "../Native/Rotation.hpp"
 #include <cassert>
 #include <cstdio>
 
 using namespace frame_at_time;
 
 int main() {
+    RecentMotion mouse;
+    mouse.add(10,20,-2);
+    mouse.add(25,3,4);
+    auto turn=mouse.estimate(10,30,.001f,1,1.78f);
+    assert(std::abs(turn.yaw-.003f)<.00001f && std::abs(turn.pitch-.004f)<.00001f);
+    assert(mouse.estimate(0,1000001,.001f,1,1.78f).yaw==0);
+    for (float aspect:{1.f,1.78f,2.4f,3.55f}) for (float lens:{.47f,1.f,2.75f})
+        for (float yaw:{-.15f,0.f,.15f}) for (float pitch:{-.15f,0.f,.15f}) {
+            Rotation r{yaw,pitch,lens,lens/aspect};
+            r.constrain();
+            assert(r.covered());
+        }
     static_assert(Refresh{60000,1001}.divisor(60)==1);
     static_assert(Refresh{60000,1001}.divisor(59)==0);
     static_assert(Refresh{120000,1001}.divisor(60)==2);

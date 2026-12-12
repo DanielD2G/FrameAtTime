@@ -37,7 +37,7 @@ public:
         RECT work{};
         SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
         window = CreateWindowExW(source ? 0 : WS_EX_TOOLWINDOW, L"STATIC",
-            late ? L"Frame At Time   /   Original (left)    ·    Late yaw (right)    /    Move the pointer across the view" : L"Frame At Time   /   D3D11",
+            late ? L"Frame At Time   /   Original (left)    ·    Late yaw + pitch (right)    /    Move the pointer across the view" : L"Frame At Time   /   D3D11",
             WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN, work.right - w - 32, work.bottom - h - 48,
             w, h, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
         if (!window) std::exit(3);
@@ -153,6 +153,6 @@ int main(int argc, char** argv) {
         previous = rate;
         last = timestamp;
     }
-    if (late) std::fwprintf(stderr,L"Yaw updates: %u, max correction: %.6f rad\n",corrections,maxCorrection);
+    if (late) std::fwprintf(stderr,L"Rotation updates: %u, max correction: %.6f rad\n",corrections,maxCorrection);
     return 0;
 }

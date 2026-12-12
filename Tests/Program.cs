@@ -4,6 +4,11 @@ if (args is ["session",var csvPath,var rateText,var startText,var endText])
     return OfflineSession.Run(csvPath,int.Parse(rateText),int.Parse(startText),int.Parse(endText));
 if (args is ["ui"]) return UiTest.Run();
 if (args is ["output"]) return UiTest.Run(output:true);
+if (args is ["window-warp"]) return UiTest.Run(output:true,warp:true);
+if (args is ["rtx",var quality,var multiplier,var boost])
+    return UiTest.Run(rtx:new RtxOptions(int.Parse(quality),int.Parse(multiplier),boost=="1"));
+if (args is ["rtx",var renderMode,var multiple,var boosted,var final])
+    return UiTest.Run(rtx:new RtxOptions(int.Parse(renderMode),int.Parse(multiple),boosted=="1"),finalRate:int.Parse(final));
 if (args is ["panel",var seconds,var fps])
     return UiTest.Panel(int.Parse(seconds),int.Parse(fps));
 if (args is ["panel",var duration,var startRate,var changeAt,var endRate])
@@ -37,7 +42,20 @@ if (args is ["displays"])
 }
 if (args.Length == 0)
 {
+    var requested=new DlssValues(null,null,null,null,null);
+    if(requested.Apply(1,4)!=new DlssValues(1,2,1,2,3) ||
+        requested.Apply(2,1)!=new DlssValues(1,4,null,null,null) || requested.Apply(0,1)!=requested)
+        throw new Exception("NGX settings");
+    var gpu=new RtxStats();
+    if(gpu.Read("fps,time_s,interval_ms,sl_presented,input_w,input_h")!=null ||
+       gpu.Read("60,0.3,NaN,2,853,480")!=null || gpu.Read("60,0.3,16.6,2,853,480") is not {Fps:60} ||
+       gpu.Read("60,0.4,16.6,1,853,480")==null || gpu.Ratio!=1.5 || gpu.Presented!=3 ||
+       gpu.Read("30,0.5,33.3,1,1280,720")==null || gpu.Ratio!=1 || gpu.Width!=1280 ||
+       gpu.Read("error,Unsupported")!=null || gpu.Failure!="Unsupported") throw new Exception("RTX telemetry");
     var output = new OutputStats();
+    var rotation = new OutputStats();
+    rotation.Read("120,0.01,8.33,123,0,1,1,1,1,100,1,300,10000000,2,0,23,1");
+    if(rotation.Warped!=1 || rotation.Samples!=1) throw new Exception("Warp telemetry");
     if (output.Read("60,0,16.62,123,0,2,101,302,302,1000") != null ||
         output.Read("60,0,16.65,166790,0,2,102,304,304,167667") is not { Fault:false, Shown:>0 } ||
         output.Read("60,0,16.64,166790,1,2,103,306,306,334333") is not { Fault:true } ||
@@ -116,6 +134,33 @@ foreach (string arg in args)
     if (arg == "read") continue;
     if (p.Exists && (!Profiles.Managed(p) || p.Apps != 1 || p.Name != "Frame At Time - " + exe.ToLowerInvariant()))
         throw new Exception("Not an isolated test profile.");
+    if(arg=="dlss-profile")
+    {
+        if(p.Exists || Profiles.Managed(p) || DlssProfiles.Managed(p.Name)) throw new Exception("Expected unused probe name.");
+        try
+        {
+            Profiles.Change(exe,60,p.Name,p.Apps);
+            using var isolated=new Nvidia(exe);
+            if(isolated.Apps!=1 || isolated.Name!=p.Name) throw new Exception("Unexpected probe profile.");
+            var original=isolated.ReadDlss();
+            foreach(var (mode,factor) in new[]{(1,2),(2,4),(3,6),(4,1),(0,1)})
+            {
+                DlssProfiles.Change(exe,p.Name,1,mode,factor);
+                using var result=new Nvidia(exe);
+                if(result.ReadDlss()!=original.Apply(mode,factor) || result.Override!=60) throw new Exception("NGX roundtrip failed");
+            }
+        }
+        finally
+        {
+            using var current=new Nvidia(exe);
+            if(DlssProfiles.Managed(p.Name)) DlssProfiles.Change(exe,p.Name,1,0,1);
+            if(Profiles.Managed(current)) Profiles.Change(exe,0,current.Name,current.Apps);
+        }
+        using var clean=new Nvidia(exe);
+        if(clean.Exists || Profiles.Managed(clean) || DlssProfiles.Managed(clean.Name)) throw new Exception("Profile not restored.");
+        Console.WriteLine("DLSS overrides, independent limiter and restoration verified.");
+        continue;
+    }
     if (arg == "fixed")
     {
         if (p.Exists || Profiles.Managed(p)) throw new Exception("Probe must have no profile initially.");

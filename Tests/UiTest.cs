@@ -70,7 +70,7 @@ static class UiTest
     static extern bool PostMessageW(nint hwnd, int message, nint wParam, nint lParam);
     [DllImport("user32.dll")]
     static extern bool IsWindowVisible(nint hwnd);
-    public static int Run(int externalPid=0,string? replay=null,bool output=false)
+    public static int Run(int externalPid=0,string? replay=null,bool output=false,RtxOptions? rtx=null,bool warp=false,int finalRate=30)
     {
         int result = 1;
         var thread = new Thread(() =>
@@ -100,34 +100,62 @@ static class UiTest
                         image.Save(output);
                     }
                     void Click(Button b) => b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    if(rtx!=null)
+                    {
+                        var settings=new RtxWindow(60,rtx) { Owner=win };
+                        settings.ContentRendered+=(_,_)=>{ Capture("rtx",settings); settings.Close(); };
+                        settings.ShowDialog();
+                        win.StartRtx(rtx,60);
+                        Console.WriteLine(win.Stats.ToolTip);
+                        for(int i=0;i<150 && win.RtxMeasurements is {Rendered: <45};i++) await Task.Delay(100);
+                        Assert(win.RtxMeasurements is {Rendered: >=45} && win.Hud.IsVisible);
+                        Console.WriteLine(win.Stats.Text);
+                        win.Target.Text=finalRate.ToString();
+                        Click(win.ApplyButton);
+                        await Task.Delay(rtx.Factor>1?14000:5100);
+                        Assert(win.Hud.IsVisible && win.RtxMeasurements is {Rendered:>120});
+                        var counts=win.RtxMeasurements!;
+                        Console.WriteLine($"{win.Stats.Text} · {win.Hud.Detail.Text} · {counts.Rendered} rendered, {counts.Presented} reported");
+                        Capture($"rtx-{rtx.Quality}-{rtx.Factor}",win.Hud);
+                        Assert(win.Plot.Mean is double ms && Math.Abs(1000/ms-finalRate)<.6 &&
+                            (rtx.Factor==1 || counts.Presented>counts.Rendered && Math.Abs(counts.Ratio-rtx.Factor)<.1));
+                        result=0;
+                        return;
+                    }
                     if (output)
                     {
+                        if(warp)
+                        {
+                            var config=new WarpWindow("FrameAtTime.Probe.exe   ·   120 Hz output   ·   D3D11") {Owner=win};
+                            config.ContentRendered+=(_,_)=>{ Click(config.MouseMode); Capture("window-warp",config); config.Close(); };
+                            config.ShowDialog();
+                        }
                         string path = Path.Combine(AppContext.BaseDirectory,"FrameAtTime.Probe.exe");
-                        using var source = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path,"--source 120 18") {
+                        using var source = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path,warp?"--source 30 18":"--source 120 18") {
                             UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true })!;
                         var drain = source.StandardOutput.ReadToEndAsync();
                         await Task.Delay(800);
-                        win.StartOutput(path,source.Id,60);
+                        win.StartOutput(path,source.Id,warp?120:60,warp?new WarpOptions(90,12000,12,true):null);
                         bool rejected = false;
                         try { win.StartOutput(path,source.Id,60); }
                         catch (IOException ex) when (ex.Message.StartsWith("Another session")) { rejected = true; }
                         Assert(rejected);
                         Console.WriteLine(win.Stats.ToolTip);
                         await Task.Delay(4200);
-                        Assert(win.Hud.IsVisible && win.Hud.Frames > 100 && win.Plot.Mean is > 15 and < 18);
-                        Capture("output60",win.Hud);
+                        Assert(win.Hud.IsVisible && win.Hud.Frames > 100 && (warp ? win.Plot.Mean is >7 and <10 : win.Plot.Mean is > 15 and < 18));
+                        Capture(warp?"warp120":"output60",win.Hud);
                         Console.WriteLine(win.Stats.Text+" "+win.Hud.Detail.Text);
                         win.Target.Text = "30";
                         Click(win.ApplyButton);
                         await Task.Delay(4700);
                         Assert(win.Hud.IsVisible && win.Plot.Mean is > 31 and < 35);
-                        Capture("output30",win.Hud);
+                        Capture(warp?"warp30":"output30",win.Hud);
                         Console.WriteLine(win.Stats.Text+" "+win.Hud.Detail.Text);
                         win.Target.Text = "40";
                         Click(win.ApplyButton);
                         await Task.Delay(4800);
                         Assert(win.Hud.IsVisible && win.Plot.Mean is > 24 and < 26);
-                        Capture("output40",win.Hud);
+                        Capture(warp?"warp40":"output40",win.Hud);
                         Console.WriteLine(win.Stats.Text+" "+win.Hud.Detail.Text);
                         await source.WaitForExitAsync();
                         await drain;
@@ -209,6 +237,15 @@ static class UiTest
                     };
                     Assert(sync.ShowDialog() == true && sync.Selection == Displays.Read().First().Cap);
                     win.SelectProfile("FrameAtTime.Probe.exe",0);
+                    var driver=new RtxWindow("Frame At Time - frameattime.probe.exe") {Owner=win};
+                    driver.ContentRendered+=(_,_)=>{
+                        Click(driver.Quality);
+                        Click(driver.Generation);
+                        Assert(driver.Options is {Quality:1,Factor:2} && driver.Run.IsEnabled);
+                        Capture("dlss-profile",driver);
+                        driver.Close();
+                    };
+                    driver.ShowDialog();
                     await Task.Delay(300);
                     Assert(win.Plot.Mean == null && win.Status.Text.StartsWith("NVIDIA profile"));
                     Capture("profile");

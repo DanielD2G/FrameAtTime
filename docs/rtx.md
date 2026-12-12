@@ -1,6 +1,52 @@
 # DLSS, Reflex y Frame Warp en Frame At Time
 
-Investigación del 12 de diciembre de 2026. Los proyectos de terceros documentan sus propias pruebas. No se ejecutaron esos binarios ni se validaron sus cifras en este proyecto.
+Implementación y pruebas del 12 de diciembre de 2026. Las mediciones de Frame At Time están separadas de las referencias a otros proyectos. No se ejecutaron mods de terceros.
+
+## Resultados locales
+
+Windows x64, GeForce RTX 5080, controlador 621.47, pantalla de 120 Hz y [Streamline 2.14.16](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16). La escena D3D12 dibuja una carretera y calcula color, profundidad normalizada y vectores de movimiento desde la cámara anterior sin incluir el desplazamiento temporal. DLSS Quality recibió 853 × 480 y produjo 1280 × 720. DLAA recibió 1280 × 720. Los ensayos incluyen el overlay de la aplicación.
+
+Cada ejecución comenzó con una petición de 60 FPS. Después de recoger al menos 45 intervalos la prueba cambió el límite por stdin. En la tabla se muestran **todos** los intervalos a la segunda tasa. El [CSV de resultados](rtx-results.csv) también incluye el arranque. El primer cuadro de cada tasa queda sin intervalo comparable. Los valores de frametime miden el tiempo entre llamadas a Present de cuadros renderizados. La columna de presentaciones usa el contador de Streamline cuando se solicita FG. En la prueba sin FG se registra una llamada por cuadro.
+
+| Renderizado | Objetivo | FPS base medios | Intervalos | Presentaciones | Factor medio | Error p99 de la base |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Nativo + Reflex | 30 | 30,03 | 153 | 153 | 1,00× | 0,10 ms |
+| DLSS Quality + Reflex | 30 | 30,02 | 421 | 842 | 2,00× | 0,17 ms |
+| DLAA + Reflex Boost | 30 | 30,05 | 421 | 1684 | 4,00× | 0,86 ms |
+| DLSS Quality + Reflex, 6× | 30 | 27,50 | 384 | 2304 | 6,00× | 3,20 ms |
+| DLSS Quality + Reflex, 6×, primera prueba a 20 | 20 | 20,01 | 281 | 876 | 3,12× | 0,23 ms |
+| DLSS Quality + Reflex, 6×, segunda prueba a 20 | 20 | 20,05 | 280 | 1680 | 6,00× | 8,69 ms |
+
+En la primera pasada a 20 FPS, 162 intervalos tuvieron una sola presentación. En pruebas de inicialización, Streamline indicó que suspende FG cuando la ventana carece de foco. El registro por cuadro no permite atribuir cada caída a esa causa. Un factor alto puede superar la frecuencia del monitor o reducir los FPS base. El controlador informó 6× a 27,5 FPS en la petición de 30. La pantalla de 120 Hz no puede mostrar 165 imágenes completas por segundo. No se midieron latencia óptica, mejora de respuesta respecto a Reflex apagado ni estabilidad de intervalos entre imágenes generadas.
+
+![Overlay DLAA con cuatro presentaciones por cuadro](rtx-1-4.png)
+
+## Qué se integró
+
+* **D3D12.** [RtxHost.hpp](../Native/RtxHost.hpp) recibe un identificador propio de proyecto, inicializa Streamline antes de DXGI, comprueba funciones por adaptador y usa un token por cuadro. [Rtx.cpp](../Native/Rtx.cpp) enlaza la implementación con un dispositivo y una cola propios. El temporizador de Frame At Time limita el inicio de la simulación. Se desactiva el límite adicional de Reflex. Se ejecuta la espera de Reflex antes de la simulación con marcadores PCL de simulación, envío y presentación. La escena usa una cámara animada. El marcador de entrada identifica el punto de muestreo, sin medir una acción física del usuario.
+* **Perfiles de juego.** Se escriben sólo los campos NGX de [NvApiDriverSettings.h](https://github.com/NVIDIA/nvapi/blob/main/NvApiDriverSettings.h) del perfil seleccionado. La prueba en el ejecutable de la demo configuró Quality, DLAA, Balanced y Performance, verificó los valores, conservó el límite independiente y restauró el perfil. No se validó la adopción de esos valores en un juego comercial. El controlador puede limitar los [juegos y funciones compatibles](https://www.nvidia.com/en-eu/geforce/news/nvidia-rtx-games-engines-apps/).
+* **Reproyección externa D3D11.** La corrección bidimensional rota los rayos de la cámara con datos recientes del mouse. Se usa un margen fijo del 4 % por borde y se reduce el ángulo si alguna esquina sale del área visible. Para una captura que supere 100 ms de antigüedad incluida la demora estimada, se anula la corrección. Se comprobaron 27 píxeles mediante lectura de la GPU y proyección analítica con movimiento positivo, negativo y nulo. La prueba de captura con entrada relativa automatizada registró cero correcciones. Este modo necesita validación con un mouse físico en el juego. La copia externa no incorpora el runtime propietario de NVIDIA Frame Warp.
+
+En la prueba de ventana con cursor (`cursor-output.csv`), la fuente D3D11 de la aplicación funcionó a 30 FPS. El tramo a 120 Hz tuvo 468 registros de salida y 350 reutilizaciones. Tres pares no tuvieron marcas completas. Se detectó un intervalo con recuento incorrecto de refrescos en el tramo de 30 FPS. El movimiento diagonal del cursor durante el tramo de 40 FPS produjo 20 correcciones, seis sobre capturas reutilizadas. El indicador confirma que se aplicó la rotación. La prueba no cuantifica la precisión de la orientación en un juego. El archivo `relative-output.csv` corresponde al experimento independiente con mouse relativo.
+
+## Reproducción
+
+En la raíz del proyecto, con el SDK opcional instalado y el programa cerrado, las pruebas de GPU abren ventanas excepto la validación de píxeles. La prueba de perfil usa y restaura únicamente el perfil aislado de la demo. Las pruebas RTX requieren que la escena esté en primer plano. El ejemplo de 6× es para hardware compatible.
+
+```powershell
+.\Tests\Get-Streamline.ps1
+.\build.cmd
+.\out\WarpGpu.exe
+.\out\tests\Tests.exe dlss-profile
+.\out\tests\Tests.exe window-warp
+.\out\tests\Tests.exe rtx 2 1 0
+.\out\tests\Tests.exe rtx 0 2 0
+.\out\tests\Tests.exe rtx 1 4 1
+.\out\tests\Tests.exe rtx 0 6 0 20
+.\Tests\Analyze-Rtx.ps1 .\quality-2x.csv
+```
+
+Los argumentos RTX eligen renderizado (0 Quality, 1 DLAA, 2 nativo), multiplicador (1 desactiva FG), Boost (0 o 1) y tasa final opcional. Cada sesión emite la ruta del CSV. Para repetir el análisis usá esa ruta o un archivo del ZIP de mediciones.
 
 ## Qué permite cada punto de integración
 
@@ -28,7 +74,7 @@ Investigación del 12 de diciembre de 2026. Los proyectos de terceros documentan
 * **Componente NVIDIA.** [Reflex2 Warp Lab](https://github.com/chasmlol/reflex2-warp-lab) describe una prueba D3D12 con el runtime de NVIDIA y sin el SDK público específico de Frame Warp. [El prototipo para Cyberpunk 2077](https://github.com/chasmlol/reflex2-framewarp-reshade) muestra una integración específica del juego. La disponibilidad del ejemplo no concede derechos de redistribución del runtime. No incluir binarios propietarios en el paquete MIT sin comprobar sus términos.
 * **Reproyección propia.** [XPAR](https://github.com/xPoiler/Reshade-Asynchronous-Reprojection) documenta una implementación independiente y un modo de giro cuando falta la profundidad. Puede orientar el diseño. Su código tiene licencia GPL-3.0. En [LateWarp.hpp](../Native/LateWarp.hpp) ya hay un prototipo propio de giro horizontal. El siguiente experimento razonable es reproyectar giro horizontal y vertical con las matrices originales y tardías, renderizar con margen para cubrir bordes y añadir la interfaz después. Un giro puro con el mismo centro óptico permite trabajar con direcciones. Al desplazar la cámara hacen falta distancias y un tratamiento de las zonas recién visibles.
 
-## Prueba propuesta
+## Trabajo pendiente en motores y juegos
 
 1. Empezar en una escena propia con cámara y HUD separados. Usar un movimiento reproducible y comparar la imagen reproyectada contra un render de referencia con la pose tardía. Registrar error angular, bordes sin datos y desplazamiento del HUD.
 2. Probar a 30 y 60 FPS de simulación en 120 Hz, con el mismo recorrido, overlay y configuración. Comparar salida base, sólo Reflex, sólo reproyección y ambos. Medir el coste GPU y la edad de la entrada de cámara por separado de la latencia de simulación. La rotación puede responder antes aunque la física siga actualizándose 30 veces por segundo.

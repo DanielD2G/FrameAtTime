@@ -174,6 +174,24 @@ internal sealed unsafe class Nvidia : IDisposable
             Check(((delegate* unmanaged<nint,nint,Setting*,int>)Api(0x577dd202))(session,handle,&setting));
         }
     }
+    // Application-only NGX overrides from Nvidia's NvApiDriverSettings.h.
+    const uint SrEnable=0x10E41E01, SrMode=0x10AFB768, FgEnable=0x10E41E03,
+               FgMode=0x10308298, FgCount=0x104D6667;
+    internal DlssValues ReadDlss()
+    {
+        if(!Exists) throw new IOException("Select an existing NVIDIA game profile.");
+        return new(Read(SrEnable,out _),Read(SrMode,out _),Read(FgEnable,out _),Read(FgMode,out _),Read(FgCount,out _));
+    }
+    internal void SaveDlss(DlssValues next)
+    {
+        var current=ReadDlss();
+        Write(SrEnable,next.Sr,current.Sr);
+        Write(SrMode,next.Quality,current.Quality);
+        Write(FgEnable,next.Fg,current.Fg);
+        Write(FgMode,next.Mode,current.Mode);
+        Write(FgCount,next.Count,current.Count);
+        Check(((delegate* unmanaged<nint,int>)Api(0xfcbc7e14))(session));
+    }
     public void Save(int? fps, bool removeCreated = false, SyncOverrides? sync = null)
     {
         if ((fps is <20 or >1000) && !(fps == 0 && (Exists || sync != null))) throw new ArgumentOutOfRangeException(nameof(fps));
@@ -268,6 +286,7 @@ internal static class Profiles
             if (fps == 0)
             {
                 if (state == null) throw new IOException("No limit to restore for this profile.");
+                if(state.Created && DlssProfiles.Managed(p.Name)) throw new IOException("Restore DLSS settings before removing this profile.");
                 if (p.Override != state.Original || (state.Sync != null && p.Sync != state.Sync.Original))
                     p.Save(state.Original, state.Created, state.Sync?.Original);
                 using var restored = new Nvidia(exe);

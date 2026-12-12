@@ -16,7 +16,9 @@ namespace FrameAtTime;
 
 public partial class MainWindow : Window
 {
-    internal enum Mode { Clock, Direct3D, Warp, Profile, Replay, Output }
+    internal enum Mode { Clock, Direct3D, Warp, Profile, Replay, Output, Rtx }
+    RtxOptions rtx=new();
+    internal RtxStats? RtxMeasurements {get; private set;}
     Mode mode;
     Process? child;
     ConcurrentQueue<Sample> buffer = new();
@@ -155,7 +157,7 @@ public partial class MainWindow : Window
         try
         {
             child.StandardInput.WriteLine(fps);
-            Label();
+            if (mode!=Mode.Rtx) Label();
         }
         catch (IOException) { Start(mode); }
     }
@@ -188,6 +190,19 @@ public partial class MainWindow : Window
         if (mode == Mode.Profile)
         {
             Item(m,"Sync to fixed refresh…",SyncProfile);
+            if(apps>0) Item(m,"DLSS driver settings…",()=>
+            {
+                try
+                {
+                    var dialog=new RtxWindow(profile) {Owner=this};
+                    if(dialog.ShowDialog()!=true) return;
+                    if(apps>1 && MessageBox.Show(this,$"Apply to all {apps} programs in “{profile}”?",
+                        "Shared NVIDIA profile",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes) return;
+                    DlssProfiles.Change(exe,profile,apps,dialog.Options.Quality,dialog.Options.Factor);
+                    SelectProfile(exe,processId,DlssProfiles.Managed(profile)?"DLSS requested":"DLSS restored");
+                }
+                catch(Exception ex) { Error(ex); }
+            });
             if (panel == null) Item(m,"Track whole display · NVIDIA",StartPanel);
             else Item(m,"Stop display tracking", () => SelectProfile(exe,processId));
         }
@@ -201,6 +216,11 @@ public partial class MainWindow : Window
         });
         Item(m, "Local timing test", () => Start(Mode.Clock));
         Item(m, "Direct3D 11 test", () => Start(Mode.Direct3D));
+        Item(m, "RTX studio · DLSS + Reflex…", () =>
+        {
+            var settings=new RtxWindow(reference>0?reference:fps,rtx) {Owner=this};
+            if(settings.ShowDialog()==true) StartRtx(settings.Options,reference>0?reference:fps);
+        });
         Item(m, "Late warp experiment", () => Start(Mode.Warp));
         Item(m, "Open game executable…", Browse);
         if (mode == Mode.Profile && managed)
@@ -208,6 +228,18 @@ public partial class MainWindow : Window
         if (mode == Mode.Profile && processId > 0)
         {
             Item(m,"Pace window live · Experimental…",ConfirmOutput);
+            Item(m,"Window warp · Mouse look…",()=>
+            {
+                try
+                {
+                    using var game=Process.GetProcessById(processId);
+                    var display=Displays.ForWindow(game.MainWindowHandle);
+                    int hz=(int)Math.Round(display.Hertz,MidpointRounding.AwayFromZero);
+                    var settings=new WarpWindow($"{Path.GetFileName(exe)}   ·   {hz} Hz output   ·   D3D11") {Owner=this};
+                    if(settings.ShowDialog()==true) StartOutput(exe,processId,hz,settings.Options);
+                }
+                catch(Exception ex) { Error(ex); }
+            });
             if (trace == null)
             {
                 Item(m, "Track live + save CSV (UAC)…", () => MonitorGame(false));
@@ -223,6 +255,7 @@ public partial class MainWindow : Window
     }
 
     OutputStats? outputStats;
+    bool windowWarp;
     ConcurrentQueue<string>? outputLines;
     StreamWriter? outputFile;
     Display? outputDisplay;
@@ -241,7 +274,7 @@ public partial class MainWindow : Window
         catch (Exception ex) { Error(ex); }
     }
 
-    internal void StartOutput(string path,int id,int rate)
+    internal void StartOutput(string path,int id,int rate,WarpOptions? warp=null)
     {
         if (!string.Equals(ExecutablePath.ForPid(id),path,StringComparison.OrdinalIgnoreCase))
             throw new IOException("Select the game window again.");
@@ -268,7 +301,8 @@ public partial class MainWindow : Window
             var lines = outputLines = new ConcurrentQueue<string>();
             outputStats = new OutputStats();
             outputDisplay = display;
-            Launch(Path.Combine(AppContext.BaseDirectory,"FrameAtTime.Output.exe"),$"{window} {id} {rate}",lines.Enqueue,true);
+            windowWarp=warp!=null;
+            Launch(Path.Combine(AppContext.BaseDirectory,"FrameAtTime.Output.exe"),$"{window} {id} {rate}{warp?.Args}",lines.Enqueue,true);
         }
         catch { Start(Mode.Clock); throw; }
         mode = Mode.Output;
@@ -276,21 +310,54 @@ public partial class MainWindow : Window
         Target.Text = fps.ToString();
         Plot.Target = fps;
         Plot.Reset("Waiting for DXGI display timestamps…");
-        Hud.Reset("Paced window · DXGI",fps,true);
+        Hud.Reset(windowWarp?"Window warp · DXGI":"Paced window · DXGI",fps,true);
         Hud.Show();
-        Status.Text = $"Paced window: {Path.GetFileName(path)}";
+        Status.Text = (windowWarp?"Window warp: ":"Paced window: ")+Path.GetFileName(path);
         Status.ToolTip = "Apply changes output only. Δ is the difference between the longest and shortest measured DXGI intervals at this rate.";
         Stats.Text = "Starting window capture…";
         Stats.ToolTip = file;
     }
 
+    internal void StartRtx(RtxOptions settings,int rate)
+    {
+        Stop();
+        mode=Mode.Rtx;
+        rtx=settings;
+        fps=rate;
+        ApplyButton.IsEnabled=Target.IsEnabled=true;
+        Target.Text=fps.ToString();
+        Plot.Target=fps;
+        Plot.Reset("Initializing NVIDIA Streamline…");
+        Hud.Reset("RTX · Rendered frames",fps,false);
+        Hud.Show();
+        Status.Text=$"{rtx.Label}  ·  Reflex{(rtx.Boost?" + Boost":"")}" +
+            (rtx.Factor>1?$"  ·  FG {rtx.Factor}× requested":"");
+        Status.ToolTip="Frame At Time D3D12 scene. Frame Generation requires focus.";
+        Stats.Text="Preparing scene…";
+        try
+        {
+            if(!RtxOptions.Installed) throw new IOException("Install the RTX package first.");
+            string folder=Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(
+                Environment.SpecialFolder.LocalApplicationData),"FrameAtTime","Captures")).FullName;
+            string file=Path.Combine(folder,$"rtx-{Guid.NewGuid():N}.csv");
+            outputFile=new StreamWriter(new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.Read));
+            Stats.ToolTip=file;
+            var lines=outputLines=new ConcurrentQueue<string>();
+            RtxMeasurements=new RtxStats();
+            Launch(RtxOptions.Program,rtx.Args(fps),lines.Enqueue,true);
+        }
+        catch(Exception ex) { EndOutput("RTX stopped"); Error(ex); }
+    }
     void DrainOutput()
     {
         if (outputLines == null) return;
         while (outputLines.TryDequeue(out var line))
         {
+            if (RtxMeasurements!=null && !(line.StartsWith("fps,") || line.StartsWith("error,") ||
+                (line.Length>0 && char.IsAsciiDigit(line[0])))) continue;
             outputFile!.WriteLine(line);
-            if (outputStats!.Read(line) is { } sample) buffer.Enqueue(sample);
+            var sample=RtxMeasurements!=null?RtxMeasurements.Read(line):outputStats!.Read(line);
+            if (sample.HasValue) buffer.Enqueue(sample.Value);
         }
         outputFile!.Flush();
     }
@@ -430,7 +497,7 @@ public partial class MainWindow : Window
             Plot.Target = target;
             ResetHud();
             Status.Text = $"NVIDIA profile: {Path.GetFileName(file)}";
-            Status.ToolTip = p.Name;
+            Status.ToolTip = p.Name+(DlssProfiles.Managed(p.Name)?" · DLSS overrides saved":"");
             Stats.ToolTip = "Profile settings. Restart the game after changing the cap.";
             string limit = p.Override switch { null => "inherited", 0 => "off", _ => $"{p.Override} FPS" };
             Stats.Text = cadence.HasValue ? $"Fixed · {cadence.Value.divisor} refreshes per frame  |  {fps} FPS target" :
@@ -464,6 +531,7 @@ public partial class MainWindow : Window
     }
     internal void Start(Mode next)
     {
+        if(next==Mode.Rtx) { StartRtx(rtx,fps); return; }
         Stop();
         ApplyButton.IsEnabled = Target.IsEnabled = true;
         mode = next;
@@ -557,6 +625,7 @@ public partial class MainWindow : Window
     void Launch(string file, string args, Action<string> read, bool propagate = false)
     {
         var p = new Process { StartInfo = new ProcessStartInfo(file,args) {
+            WorkingDirectory = Path.GetDirectoryName(file) ?? AppContext.BaseDirectory,
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
             RedirectStandardOutput = true, RedirectStandardError = true } };
         p.OutputDataReceived += (_,e) => { if (e.Data is string line) read(line); };
@@ -585,7 +654,6 @@ public partial class MainWindow : Window
         trace?.Dispose();
         trace = null;
         parser = null;
-        buffer = new();
         var p = child;
         child = null;
         try
@@ -593,8 +661,8 @@ public partial class MainWindow : Window
             if (p != null)
             {
                 if (!p.HasExited) p.StandardInput.Close();
-                if (!p.WaitForExit(800)) p.Kill();
-                else p.WaitForExit(); // Finish pending stdout callbacks.
+                if (!p.WaitForExit(mode==Mode.Rtx?5000:800)) p.Kill();
+                p.WaitForExit(); // Finish pending stdout callbacks.
             }
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
@@ -604,8 +672,7 @@ public partial class MainWindow : Window
             try
             {
                 using var log = outputFile;
-                if (log != null && outputLines != null)
-                    while (outputLines.TryDequeue(out var line)) log.WriteLine(line);
+                if (log != null) DrainOutput();
             }
             catch (IOException) { Stats.Text = "Incomplete output CSV"; }
             outputFile = null;
@@ -613,12 +680,29 @@ public partial class MainWindow : Window
             outputSession = null;
             outputDisplay = null;
             outputStats = null;
+            RtxMeasurements=null;
             outputLines = null;
+            buffer=new();
         }
     }
     void Refresh(object? sender,EventArgs e)
     {
         if (child == null && trace == null && replay == null && panel == null) return;
+        if(mode==Mode.Rtx)
+        {
+            try
+            {
+                if(child is {HasExited:true}) child.WaitForExit();
+                DrainOutput();
+                if(child is {HasExited:true} stopped)
+                {
+                    var msg=RtxMeasurements?.Failure ?? (stopped.ExitCode==0?"RTX scene closed":$"RTX stopped ({stopped.ExitCode})");
+                    EndOutput(msg);
+                    return;
+                }
+            }
+            catch(IOException) { EndOutput("RTX capture write failed"); return; }
+        }
         if (mode == Mode.Output)
         {
             try { DrainOutput(); }
@@ -668,7 +752,7 @@ public partial class MainWindow : Window
             }
             catch (IOException) { if (!finished) return; }
         }
-        if (mode != Mode.Output && child is { HasExited:true })
+        if (mode is not (Mode.Output or Mode.Rtx) && child is { HasExited:true })
         {
             Stop();
             Stats.Text = "Test stopped";
@@ -713,10 +797,22 @@ public partial class MainWindow : Window
             Stats.Text = Plot.Mean is double dt
                 ? FormattableString.Invariant($"{1000/dt:F2} FPS  |  {dt:F4} ms  |  {spread}")
                 : "Waiting for consecutive DXGI timestamps…";
-            Hud.Detail.Text = $"{output.Reused} reused · {output.UnevenSource} uneven · {output.Misses} off · {output.Gaps} gaps";
+            Hud.Detail.Text = windowWarp ? $"{output.Warped} warped · {output.Reused} reused · {output.Misses} off · {output.Gaps} gaps" :
+                $"{output.Reused} reused · {output.UnevenSource} uneven · {output.Misses} off · {output.Gaps} gaps";
             return;
         }
         if (Plot.Mean == null) { Hud.UpdateStats(); return; }
+        if (RtxMeasurements is { } gpu)
+        {
+            Plot.InvalidateVisual();
+            Hud.UpdateStats();
+            double ms=Plot.Mean.Value;
+            string multiplier=rtx.Factor==1 ? "FG off" :
+                gpu.Ratio<=1 ? "FG idle · focus scene" : FormattableString.Invariant($"FG {gpu.Ratio:F2}×");
+            Stats.Text=FormattableString.Invariant($"{1000/ms:F1} FPS  |  {ms:F2} ms  |  {multiplier}");
+            Hud.Detail.Text=$"{gpu.Width}×{gpu.Height} → 720p   ·   {multiplier}";
+            return;
+        }
         var source = mode switch { Mode.Clock => "QPC (64-bit)", Mode.Direct3D or Mode.Warp => "D3D11 (64-bit)", _ => "Displayed" };
         var avg = Plot.Mean!.Value;
         Stats.Text = panel == null ?

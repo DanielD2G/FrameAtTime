@@ -12,11 +12,11 @@ class LateWarp {
     ComPtr<ID3D11ShaderResourceView> texture;
     ComPtr<ID3D11Buffer> params;
     ComPtr<ID3D11SamplerState> sampler;
-    struct Params { float original, latest, aspect, width; } pose{};
+    struct Params { float original, latest, aspect, width, pitch, latePitch, pad[2]; } pose{};
     float height{};
     HWND window{};
     static constexpr char shaders[] = R"(
-        cbuffer Camera : register(b0) { float original, latest, aspect, width; }
+        cbuffer Camera : register(b0) { float original, latest, aspect, width, pitch, latePitch; }
         Texture2D frame : register(t0);
         SamplerState interp : register(s0);
         struct V { float4 position:SV_Position; float2 uv:TEXCOORD0; };
@@ -31,9 +31,14 @@ class LateWarp {
             sincos(a,s,c);
             return float3(c*r.x+s*r.z,r.y,c*r.z-s*r.x);
         }
+        float3 rotateX(float3 r,float a) {
+            float s,c;
+            sincos(a,s,c);
+            return float3(r.x,c*r.y-s*r.z,s*r.y+c*r.z);
+        }
         static const float overscan=1.3;
         float4 draw(V p):SV_Target {
-            float3 ray=rotateY(float3((p.uv-.5)*float2(aspect,-1)*overscan,1),original);
+            float3 ray=rotateY(rotateX(float3((p.uv-.5)*float2(aspect,-1)*overscan,1),pitch),original);
             float2 wall=ray.xy/ray.z;
             float2 q=abs(frac(wall*8+.5)-.5);
             float gridLine=1-smoothstep(.003,.014,min(q.x,q.y));
@@ -51,7 +56,8 @@ class LateWarp {
             bool right=p.uv.x>=.5;
             float2 uv=float2(frac(p.uv.x*2),p.uv.y);
             float2 lens=float2(aspect,-1);
-            float3 ray=rotateY(float3((uv-.5)*lens,1),right ? latest-original : 0);
+            float3 ray=float3((uv-.5)*lens,1);
+            if(right) ray=rotateX(rotateY(rotateX(ray,latePitch),latest-original),-pitch);
             float2 projected=.5+ray.xy/(ray.z*lens*overscan);
             float3 col=frame.Sample(interp,projected).rgb;
             float2 delta=abs(uv-.5)*float2(width*.5,width*.5/aspect);
@@ -69,12 +75,16 @@ class LateWarp {
         check(result);
         return code;
     }
-    float yaw(double seconds) const {
+    void angles(double seconds,float& yaw,float& pitch) const {
         POINT pos{};
         RECT r{};
-        if (GetCursorPos(&pos) && ScreenToClient(window,&pos) && GetClientRect(window,&r) && PtInRect(&r,pos))
-            return (static_cast<float>(pos.x)/pose.width - .5f)*.76f;
-        return static_cast<float>(.34 * std::sin(seconds*3.8));
+        if (GetCursorPos(&pos) && ScreenToClient(window,&pos) && GetClientRect(window,&r) && PtInRect(&r,pos)) {
+            yaw=(static_cast<float>(pos.x)/pose.width - .5f)*.76f;
+            pitch=(static_cast<float>(pos.y)/height - .5f)*.48f;
+        } else {
+            yaw=static_cast<float>(.34 * std::sin(seconds*3.8));
+            pitch=static_cast<float>(.16 * std::sin(seconds*2.2));
+        }
     }
     void draw(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* dst, ID3D11PixelShader* ps, float w,float h) {
         D3D11_VIEWPORT viewport{0,0,w,h,0,1};
@@ -119,18 +129,23 @@ public:
         ctx->PSSetConstantBuffers(0,1,params.GetAddressOf());
     }
     void render(ID3D11DeviceContext* ctx,double time) {
-        pose.original=yaw(time);
+        angles(time,pose.original,pose.pitch);
         draw(ctx,source.Get(),scene.Get(),std::floor(pose.width*.75f),std::floor(height*1.5f));
         ctx->OMSetRenderTargets(0,nullptr,nullptr);
         ctx->Flush();
     }
     float present(ID3D11DeviceContext* ctx,ID3D11RenderTargetView* dst,double time) {
         // Limit correction to the guard band. No stretched borders or invented pixels.
-        pose.latest=pose.original+std::clamp(yaw(time)-pose.original,-.09f,.09f);
+        float yaw,pitch;
+        angles(time,yaw,pitch);
+        const float dx=yaw-pose.original,dy=pitch-pose.pitch;
+        const float scale=.065f/std::max(.065f,std::hypot(dx,dy));
+        pose.latest=pose.original+dx*scale;
+        pose.latePitch=pose.pitch+dy*scale;
         ctx->PSSetShaderResources(0,1,texture.GetAddressOf());
         draw(ctx,dst,resolve.Get(),pose.width,height);
         ID3D11ShaderResourceView* unbind=nullptr;
         ctx->PSSetShaderResources(0,1,&unbind);
-        return pose.latest-pose.original;
+        return std::hypot(dx,dy)*scale;
     }
 };
