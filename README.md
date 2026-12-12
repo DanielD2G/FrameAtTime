@@ -7,7 +7,7 @@ Limitador para Windows x64 con perfiles NVIDIA por aplicación y un módulo C++ 
 ## Uso
 
 1. Abrí `FrameAtTime.exe`. Al inicio se mide el reloj local. Este modo no limita juegos. Se suspende al minimizar la ventana si el overlay está oculto.
-2. Con el botón de cuatro cuadrados elegí el ejecutable de renderizado o una ventana abierta. Evitá seleccionar el launcher. Todo ejecutable externo usa el perfil del controlador.
+2. Con el botón de cuatro cuadrados elegí el ejecutable de renderizado o una ventana abierta. Evitá seleccionar el launcher. La selección abre el perfil del controlador.
 3. Escribí un límite entre 20 y 1000 FPS y pulsá **Apply** o Enter. Reiniciá el juego para que lea la configuración. El perfil persiste al cerrar la utilidad y puede afectar a otros programas con el mismo nombre de archivo. Si el controlador agrupa varios ejecutables se pide confirmación.
 4. Para deshacer el cambio, elegí el juego guardado y usá **Restore previous NVIDIA limit** en el menú o aplicá 0. El respaldo se guarda en `%LOCALAPPDATA%\FrameAtTime\Profiles`. Evitá editar el perfil desde otra herramienta al mismo tiempo.
 
@@ -28,6 +28,22 @@ En Assetto Corsa a 60 FPS, el error p99 de los intervalos mostrados pasó de 3,8
 | ![Gris](docs/gray.png) | ![Verde](docs/green.png) |
 
 El gráfico empieza **gris**. Pasa a **verde** con al menos 30 intervalos seguidos dentro de ±1,5 % del período objetivo y ±0,25 ms a la vez. Un intervalo fuera de tolerancia, un descarte o un salto detectado deja el gráfico gris hasta que entren 180 muestras válidas. Sin objetivo conocido permanece gris. Es un criterio visual elegido para la aplicación. Los cálculos y los CSV usan las mediciones originales.
+
+### Salida en ventana con cambio de FPS en vivo
+
+**Pace window live · Experimental** permite cambiar la frecuencia de una copia visible del juego sin reiniciarlo. El juego sigue renderizando a su propio ritmo. Esta modalidad puede sumar latencia y carga gráfica. El perfil de NVIDIA queda intacto.
+
+1. Usá un juego en ventana SDR, con V-Sync activado y capacidad para renderizar al ritmo de la pantalla. Desactivá otros límites. El prototipo se probó a 120 Hz en Windows con la RTX 5080. Evitá HDR, pantallas clonadas, pantalla completa exclusiva y ventanas siempre visibles.
+2. Elegí el proceso abierto desde los cuatro cuadrados. Escribí el objetivo y abrí **Pace window live · Experimental** desde el menú. Confirmá la ventana que se va a capturar. Windows puede mostrar un borde de captura.
+3. Cambiá los FPS con **Apply** mientras se ejecuta. En la pantalla de 120 Hz se puede elegir 120, 60, 40 o 30. **Ctrl + Alt + F** alterna el overlay. Elegí **Stop paced output** para cerrar la copia. Si cambiás el tamaño o la pantalla, volvé a abrir la salida.
+
+![Cambio de 60 a 30 FPS en la prueba local](docs/output30.png)
+
+Una segunda sesión de Frame At Time no puede tomar la misma ventana. Los primeros dos pasos tras un cambio pueden conservar el intervalo anterior. El CSV guarda la solicitud en `refreshes` y el paso esperado en `expected_step`. Ver [pruebas en Assetto Corsa y diferencias entre mediciones](docs/mediciones.md#salida-independiente-en-ventana).
+
+Se usa [Windows Graphics Capture](https://learn.microsoft.com/windows/win32/api/windows.graphics.capture.interop/nf-windows-graphics-capture-interop-igraphicscaptureiteminterop-createforwindow) para la ventana seleccionada y [una cola DXGI de un cuadro](https://learn.microsoft.com/windows/win32/api/dxgi1_3/nf-dxgi1_3-idxgiswapchain2-getframelatencywaitableobject) para la salida. Las imágenes se procesan en memoria. Sólo se guarda telemetría en `Captures\output-*.csv`. El gráfico usa marcas de sincronización consecutivas de [DXGI](https://learn.microsoft.com/windows/win32/api/dxgi/ns-dxgi-dxgi_frame_statistics) cuando coinciden con los refrescos de presentación.
+
+El overlay cuenta reutilizaciones de la última captura (`reused`), saltos temporales de la fuente superiores a medio refresco respecto del objetivo (`uneven`), intervalos de salida con un número incorrecto de refrescos (`off`) y mediciones incompletas (`gaps`). Los contadores se reinician al cambiar la tasa. Una captura nueva puede contener los mismos píxeles. En modo compuesto Windows puede descartar cuadros o devolver estadísticas incompletas.
 
 ### Juegos y anti-cheat
 
@@ -73,7 +89,7 @@ La aplicación de ejemplo [Probe.cpp](Native/Probe.cpp) usa un temporizador de a
 
 ## Compilación y pruebas
 
-Hace falta Windows 10 1803 o posterior x64, .NET 8 SDK y Visual Studio 2022 Build Tools con C++ x64 y Windows SDK. La distribución requiere .NET Desktop Runtime 8 x64. El ZIP incluye Intel PresentMon 2.3.0 x64 con su [licencia](docs/PresentMon-LICENSE.txt). Al compilar desde el repositorio, el segundo comando descarga y verifica la herramienta opcional.
+Hace falta Windows x64, .NET 8 SDK y Visual Studio 2022 Build Tools con C++ x64 y Windows SDK 10.0.26100 con C++/WinRT. La salida experimental requiere Windows 10 1903 o posterior con captura de ventana disponible. La distribución requiere .NET Desktop Runtime 8 x64. El ZIP incluye Intel PresentMon 2.3.0 x64 con su [licencia](docs/PresentMon-LICENSE.txt). Al compilar desde el repositorio, el segundo comando descarga y verifica la herramienta opcional.
 
 ```powershell
 .\build.cmd
@@ -85,6 +101,7 @@ El build ejecuta pruebas deterministas del reloj, política de sesión y parser 
 
 ```powershell
 .\out\tests\Tests.exe ui
+.\out\tests\Tests.exe output
 .\Tests\Measure.ps1 -Seconds 15 | Format-Table
 ```
 

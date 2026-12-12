@@ -3,8 +3,11 @@ using FrameAtTime;
 if (args is ["session",var csvPath,var rateText,var startText,var endText])
     return OfflineSession.Run(csvPath,int.Parse(rateText),int.Parse(startText),int.Parse(endText));
 if (args is ["ui"]) return UiTest.Run();
+if (args is ["output"]) return UiTest.Run(output:true);
 if (args is ["panel",var seconds,var fps])
     return UiTest.Panel(int.Parse(seconds),int.Parse(fps));
+if (args is ["panel",var duration,var startRate,var changeAt,var endRate])
+    return UiTest.Panel(int.Parse(duration),int.Parse(startRate),int.Parse(changeAt),int.Parse(endRate));
 if (args is ["replay",var input]) return UiTest.Run(replay:input);
 if (args is ["overlay",var selected]) return UiTest.Run(int.Parse(selected));
 if (args is ["capture"])
@@ -34,6 +37,16 @@ if (args is ["displays"])
 }
 if (args.Length == 0)
 {
+    var output = new OutputStats();
+    if (output.Read("60,0,16.62,123,0,2,101,302,302,1000") != null ||
+        output.Read("60,0,16.65,166790,0,2,102,304,304,167667") is not { Fault:false, Shown:>0 } ||
+        output.Read("60,0,16.64,166790,1,2,103,306,306,334333") is not { Fault:true } ||
+        output.Read("60,0,16.65,789,0,2,104,309,309,584333") is not { Fault:true } ||
+        output.Read("60,0,16.65,800,0,2,106,313,313,917667") is not { Shown:null, Fault:true } ||
+        output.Read("60,0,16.65,900,0,2,107,315,316,1094333") is not { Shown:null, Fault:true } ||
+        output.Reused != 1 || output.Misses != 1 || output.Gaps != 2 ||
+        output.Read("30,0,33.3,999,0,4,108,319,319,1327666") != null || output.Gaps != 0)
+        throw new Exception("DXGI refresh verification failed");
     var stability = new Stability();
     void Feed(int fps,int count,double value) { for (int i=0;i<count;i++) stability.Observe(fps,value); }
     Feed(0,200,16.667);

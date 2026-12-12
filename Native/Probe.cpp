@@ -31,12 +31,12 @@ class Scene {
     ComPtr<ID3D11RenderTargetView> target;
     UINT flags = 0;
 public:
-    void open(bool late) {
+    void open(bool late, bool source) {
         warpMode = late;
         const int w = late ? 848 : 480, h = late ? 330 : 132;
         RECT work{};
         SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
-        window = CreateWindowExW(WS_EX_TOOLWINDOW, L"STATIC",
+        window = CreateWindowExW(source ? 0 : WS_EX_TOOLWINDOW, L"STATIC",
             late ? L"Frame At Time   /   Original (left)    ·    Late yaw (right)    /    Move the pointer across the view" : L"Frame At Time   /   D3D11",
             WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN, work.right - w - 32, work.bottom - h - 48,
             w, h, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
@@ -75,7 +75,7 @@ public:
         check(chain->GetBuffer(0, IID_PPV_ARGS(&buffer)));
         check(device->CreateRenderTargetView(buffer.Get(), nullptr, &target));
         if (late) warp.setup(device.Get(),context.Get(),window,buffer.Get());
-        ShowWindow(window, SW_SHOWNOACTIVATE);
+        ShowWindow(window, source ? SW_SHOWNORMAL : SW_SHOWNOACTIVATE);
     }
     bool render(double time) {
         MSG msg;
@@ -104,7 +104,8 @@ public:
 int main(int argc, char** argv) {
     if (argc != 3 && argc != 4) return 1;
     const bool late = std::string_view(argv[1]) == "--warp";
-    const bool graphics = late || std::string_view(argv[1]) == "--d3d";
+    const bool source = std::string_view(argv[1]) == "--source";
+    const bool graphics = late || source || std::string_view(argv[1]) == "--d3d";
     if (!graphics && std::string_view(argv[1]) != "--clock") return 1;
     const bool live = argc == 3;
     const int seconds = live ? 0 : std::atoi(argv[3]);
@@ -123,7 +124,7 @@ int main(int argc, char** argv) {
         }).detach();
     }
     Scene scene;
-    if (graphics) scene.open(late);
+    if (graphics) scene.open(late,source);
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
     Pacer pacer;
     const auto hz = frequency(), start = now();

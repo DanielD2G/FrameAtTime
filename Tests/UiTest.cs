@@ -8,7 +8,7 @@ using FrameAtTime;
 
 static class UiTest
 {
-    internal static int Panel(int seconds, int fps)
+    internal static int Panel(int seconds, int fps,int changeAfter=0,int nextFps=0)
     {
         int exit = 1;
         var thread = new Thread(() =>
@@ -33,6 +33,12 @@ static class UiTest
                         await Task.Delay(200);
                         if (trace.Error != null) throw new IOException(trace.Error);
                         while (trace.TryRead(out var sample)) hud.Add(sample);
+                        if (changeAfter > 0 && watch.Elapsed.TotalSeconds >= changeAfter)
+                        {
+                            changeAfter = 0;
+                            trace.ChangeDivisor(display.Divisor(nextFps));
+                            hud.ChangeRate(nextFps);
+                        }
                         hud.UpdatePanel(trace);
                         if (!IsWindowVisible(hwnd)) hidden++;
                         if (!captured && watch.Elapsed.TotalSeconds > seconds/2.0)
@@ -64,7 +70,7 @@ static class UiTest
     static extern bool PostMessageW(nint hwnd, int message, nint wParam, nint lParam);
     [DllImport("user32.dll")]
     static extern bool IsWindowVisible(nint hwnd);
-    public static int Run(int externalPid=0,string? replay=null)
+    public static int Run(int externalPid=0,string? replay=null,bool output=false)
     {
         int result = 1;
         var thread = new Thread(() =>
@@ -94,6 +100,37 @@ static class UiTest
                         image.Save(output);
                     }
                     void Click(Button b) => b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    if (output)
+                    {
+                        string path = Path.Combine(AppContext.BaseDirectory,"FrameAtTime.Probe.exe");
+                        using var source = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path,"--source 120 13") {
+                            UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true })!;
+                        var drain = source.StandardOutput.ReadToEndAsync();
+                        await Task.Delay(800);
+                        win.StartOutput(path,source.Id,60);
+                        bool rejected = false;
+                        try { win.StartOutput(path,source.Id,60); }
+                        catch (IOException ex) when (ex.Message.StartsWith("Another session")) { rejected = true; }
+                        Assert(rejected);
+                        Console.WriteLine(win.Stats.ToolTip);
+                        await Task.Delay(4200);
+                        Assert(win.Hud.IsVisible && win.Hud.Frames > 100 && win.Plot.Mean is > 15 and < 18);
+                        Capture("output60",win.Hud);
+                        Console.WriteLine(win.Stats.Text+" "+win.Hud.Detail.Text);
+                        win.Target.Text = "30";
+                        Click(win.ApplyButton);
+                        await Task.Delay(4700);
+                        Assert(win.Hud.IsVisible && win.Plot.Mean is > 31 and < 35);
+                        Capture("output30",win.Hud);
+                        Console.WriteLine(win.Stats.Text+" "+win.Hud.Detail.Text);
+                        await source.WaitForExitAsync();
+                        await drain;
+                        await Task.Delay(1000);
+                        Assert(!win.Hud.IsVisible && win.Status.Text.Contains("stopped"));
+                        Console.WriteLine("Live output, duplicate session guard and shutdown passed.");
+                        result = 0;
+                        return;
+                    }
                     if (replay != null)
                     {
                         win.ReplayFile(replay);

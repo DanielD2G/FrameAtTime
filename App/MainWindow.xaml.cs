@@ -16,7 +16,7 @@ namespace FrameAtTime;
 
 public partial class MainWindow : Window
 {
-    internal enum Mode { Clock, Direct3D, Warp, Profile, Replay }
+    internal enum Mode { Clock, Direct3D, Warp, Profile, Replay, Output }
     Mode mode;
     Process? child;
     ConcurrentQueue<Sample> buffer = new();
@@ -117,6 +117,23 @@ public partial class MainWindow : Window
             return;
         }
         Keyboard.ClearFocus();
+        if (mode == Mode.Output)
+        {
+            if (outputDisplay!.Divisor(n) == 0)
+            {
+                Status.Text = $"Supported FPS: {outputDisplay.FixedRates()}";
+                return;
+            }
+            try
+            {
+                child!.StandardInput.WriteLine(n);
+                fps = n;
+                Plot.MarkChange(n);
+                Hud.ChangeRate(n);
+            }
+            catch (IOException) { EndOutput("Output stopped"); }
+            return;
+        }
         if (mode == Mode.Profile)
         {
             if (apps > 1 && MessageBox.Show(this,
@@ -155,6 +172,7 @@ public partial class MainWindow : Window
     void Menu(object sender, RoutedEventArgs e)
     {
         var m = Popup(sender);
+        if (mode == Mode.Output) Item(m,"Stop paced output",()=>EndOutput("Output stopped"));
         Item(m, (Hud.IsVisible ? "Hide overlay" : "Show overlay") + (HasShortcut ? "    Ctrl + Alt + F" : "    shortcut busy"), ToggleOverlay);
         Item(m, "Open captures folder", () =>
         {
@@ -189,6 +207,7 @@ public partial class MainWindow : Window
             Item(m, "Restore previous NVIDIA limit", () => { Target.Text = "0"; Apply(sender,e); });
         if (mode == Mode.Profile && processId > 0)
         {
+            Item(m,"Pace window live · Experimental…",ConfirmOutput);
             if (trace == null)
             {
                 Item(m, "Track live + save CSV (UAC)…", () => MonitorGame(false));
@@ -198,9 +217,91 @@ public partial class MainWindow : Window
         }
         m.Items.Add(new Separator());
         Item(m, "How it works", () => MessageBox.Show(this,
-            "Local timing measures a CPU clock. The Direct3D test measures calls to Present in our own window. Both support live changes.\n\nChoose a game with the four tiles. Gray means unverified or irregular timing. Green requires sustained intervals within 1.5% of target and 0.25 ms.\n\nApply saves a persistent NVIDIA profile by executable name. Restart the game to pick up changes. Use Restore to undo.\n\nExternal games always use the driver. Check the game's policy before enabling optional PresentMon monitoring. No anti-cheat compatibility is guaranteed.",
+            "Local timing measures a CPU clock. The Direct3D test measures calls to Present in our own window. Both support live changes.\n\nChoose a game with the four tiles. Gray means unverified or irregular timing. Green requires sustained intervals within 1.5% of target and 0.25 ms.\n\nApply saves a persistent NVIDIA profile by executable name. Restart the game to pick up changes. Use Restore to undo.\n\nPace window live displays a captured copy. Use windowed mode with in-game V-Sync. Check the game's policy before enabling optional PresentMon monitoring. No anti-cheat compatibility is guaranteed.",
             Title));
         m.IsOpen = true;
+    }
+
+    OutputStats? outputStats;
+    ConcurrentQueue<string>? outputLines;
+    StreamWriter? outputFile;
+    Display? outputDisplay;
+    EventWaitHandle? outputSession;
+
+    void ConfirmOutput()
+    {
+        try
+        {
+            if (!int.TryParse(Target.Text,out int rate)) throw new IOException("Enter the output FPS first.");
+            if (MessageBox.Show(this,
+                $"Capture only {Path.GetFileName(exe)} (PID {processId}) with Windows Graphics Capture and display a paced copy over its window?\n\nExperimental, for windowed SDR games with V-Sync enabled at display refresh. This can increase latency and GPU load. The game keeps rendering independently. Only timing data is saved. Select Stop paced output in the menu to end capture.",
+                "Paced window",MessageBoxButton.OKCancel,MessageBoxImage.Information,MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
+            StartOutput(exe,processId,rate);
+        }
+        catch (Exception ex) { Error(ex); }
+    }
+
+    internal void StartOutput(string path,int id,int rate)
+    {
+        if (!string.Equals(ExecutablePath.ForPid(id),path,StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Select the game window again.");
+        using var process = Process.GetProcessById(id);
+        var window = process.MainWindowHandle;
+        if (window == 0) throw new IOException("Select a visible game window.");
+        var display = Displays.ForWindow(window);
+        if (display.Divisor(rate) == 0) throw new IOException($"Enter one of these rates: {display.FixedRates()}.");
+        string folder = Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(
+            Environment.SpecialFolder.LocalApplicationData),"FrameAtTime","Captures")).FullName;
+        string file = Path.Combine(folder,$"output-{Guid.NewGuid():N}.csv");
+        var session = new EventWaitHandle(false,EventResetMode.ManualReset,
+            $@"Local\FrameAtTime_Output_{id}_{window}",out bool first);
+        if (!first)
+        {
+            session.Dispose();
+            throw new IOException("Another session is already pacing this window.");
+        }
+        Stop();
+        outputSession = session;
+        try
+        {
+            outputFile = new StreamWriter(new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.Read));
+            var lines = outputLines = new ConcurrentQueue<string>();
+            outputStats = new OutputStats();
+            outputDisplay = display;
+            Launch(Path.Combine(AppContext.BaseDirectory,"FrameAtTime.Output.exe"),$"{window} {id} {rate}",lines.Enqueue,true);
+        }
+        catch { Start(Mode.Clock); throw; }
+        mode = Mode.Output;
+        fps = rate;
+        Target.Text = fps.ToString();
+        Plot.Target = fps;
+        Plot.Reset("Waiting for DXGI display timestamps…");
+        Hud.Reset("Paced window · DXGI",fps,true);
+        Hud.Show();
+        Status.Text = $"Paced window: {Path.GetFileName(path)}";
+        Status.ToolTip = "Apply changes output only. The game renders at its own rate.";
+        Stats.Text = "Starting window capture…";
+        Stats.ToolTip = file;
+    }
+
+    void DrainOutput()
+    {
+        if (outputLines == null) return;
+        while (outputLines.TryDequeue(out var line))
+        {
+            outputFile!.WriteLine(line);
+            if (outputStats!.Read(line) is { } sample) buffer.Enqueue(sample);
+        }
+        outputFile!.Flush();
+    }
+
+    void EndOutput(string message)
+    {
+        Start(Mode.Clock);
+        Status.Text = message;
+        Status.ToolTip = message;
+        Hud.Hide();
+        if (WindowState == WindowState.Minimized) Stop();
     }
 
     void SyncProfile()
@@ -453,7 +554,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) { Stats.Text = "Capture unavailable"; Plot.Reset(ex.Message); Hud.Clear("Capture unavailable"); }
     }
-    void Launch(string file, string args, Action<string> read)
+    void Launch(string file, string args, Action<string> read, bool propagate = false)
     {
         var p = new Process { StartInfo = new ProcessStartInfo(file,args) {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
@@ -467,7 +568,13 @@ public partial class MainWindow : Window
             p.BeginOutputReadLine();
             p.BeginErrorReadLine();
         }
-        catch (Exception ex) { p.Dispose(); child = null; Error(ex); }
+        catch (Exception ex)
+        {
+            p.Dispose();
+            child = null;
+            if (propagate) throw;
+            Error(ex);
+        }
     }
     void Stop()
     {
@@ -479,19 +586,55 @@ public partial class MainWindow : Window
         trace = null;
         parser = null;
         buffer = new();
-        if (child is not { } p) return;
+        var p = child;
         child = null;
         try
         {
-            if (!p.HasExited) p.StandardInput.Close();
-            if (!p.WaitForExit(600)) p.Kill();
+            if (p != null)
+            {
+                if (!p.HasExited) p.StandardInput.Close();
+                if (!p.WaitForExit(800)) p.Kill();
+                else p.WaitForExit(); // Finish pending stdout callbacks.
+            }
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
-        finally { p.Dispose(); }
+        finally
+        {
+            p?.Dispose();
+            try
+            {
+                using var log = outputFile;
+                if (log != null && outputLines != null)
+                    while (outputLines.TryDequeue(out var line)) log.WriteLine(line);
+            }
+            catch (IOException) { Stats.Text = "Incomplete output CSV"; }
+            outputFile = null;
+            outputSession?.Dispose();
+            outputSession = null;
+            outputDisplay = null;
+            outputStats = null;
+            outputLines = null;
+        }
     }
     void Refresh(object? sender,EventArgs e)
     {
         if (child == null && trace == null && replay == null && panel == null) return;
+        if (mode == Mode.Output)
+        {
+            try { DrainOutput(); }
+            catch (IOException) { EndOutput("Output stopped · CSV write failed"); return; }
+            if (child is { HasExited:true } ended)
+            {
+                EndOutput(ended.ExitCode switch {
+                    0 => "Paced output stopped",
+                    4 => "Output stopped · Unsupported FPS",
+                    9 => "Window size or monitor changed · Reopen",
+                    11 => "No new frames · Output stopped",
+                    _ => $"Window capture unavailable ({ended.ExitCode})"
+                });
+                return;
+            }
+        }
         if (panel != null)
         {
             if (panel.Error is string message) { Stop(); Plot.Reset(message); Hud.Clear("Display tracking stopped"); return; }
@@ -525,7 +668,7 @@ public partial class MainWindow : Window
             }
             catch (IOException) { if (!finished) return; }
         }
-        if (child is { HasExited:true })
+        if (mode != Mode.Output && child is { HasExited:true })
         {
             Stop();
             Stats.Text = "Test stopped";
@@ -540,7 +683,7 @@ public partial class MainWindow : Window
             if (!double.IsFinite(sample.Ms) || sample.Ms <= 0) continue;
             Hud.Add(sample);
             if (sample.Fault || sample.Dropped == true) Plot.Fault();
-            if (mode == Mode.Replay || trace != null)
+            if (mode is Mode.Replay or Mode.Output || trace != null)
             {
                 if (sample.Shown is double shown) Plot.Add(shown);
                 else Plot.Fault();
@@ -560,6 +703,16 @@ public partial class MainWindow : Window
             return;
         }
         lastSample = Environment.TickCount64;
+        if (outputStats is { } output)
+        {
+            Plot.InvalidateVisual();
+            Hud.UpdateStats();
+            Stats.Text = Plot.Mean is double dt
+                ? FormattableString.Invariant($"{1000/dt:F2} FPS  |  {dt:F4} ms  |  DXGI sync")
+                : "Waiting for consecutive DXGI timestamps…";
+            Hud.Detail.Text = $"{output.Reused} reused · {output.UnevenSource} uneven · {output.Misses} off · {output.Gaps} gaps";
+            return;
+        }
         if (Plot.Mean == null) { Hud.UpdateStats(); return; }
         var source = mode switch { Mode.Clock => "QPC (64-bit)", Mode.Direct3D or Mode.Warp => "D3D11 (64-bit)", _ => "Displayed" };
         var avg = Plot.Mean!.Value;

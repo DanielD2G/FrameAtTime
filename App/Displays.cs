@@ -29,6 +29,27 @@ internal record Display(string Device, string Name, double Hertz, VrrState? Vrr)
 // QueryDisplayConfig returns rational frequencies, including 60000/1001.
 internal static unsafe class Displays
 {
+    [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]
+    struct MonitorInfo
+    {
+        public int Size;
+        public System.Drawing.Rectangle Monitor, Work;
+        public uint Flags;
+        public fixed char Device[32];
+    }
+    [DllImport("user32.dll")]
+    static extern nint MonitorFromWindow(nint window,uint flags);
+    [DllImport("user32.dll", SetLastError=true)]
+    static extern bool GetMonitorInfoW(nint monitor,ref MonitorInfo info);
+    internal static Display ForWindow(nint window)
+    {
+        var info = new MonitorInfo { Size = sizeof(MonitorInfo) };
+        var monitor = MonitorFromWindow(window,0);
+        if (monitor==0 || !GetMonitorInfoW(monitor,ref info))
+            throw new InvalidOperationException("Move the game onto an active screen.");
+        string name = new(info.Device);
+        return Read().Single(d=>d.Device==name);
+    }
     const uint ActivePaths = 2;
     const int InsufficientBuffer = 122;
     #pragma warning disable CS0649 // Native output fields populated by User32.

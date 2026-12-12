@@ -118,3 +118,50 @@ Con los archivos crudos extraídos en una carpeta, desde el repositorio se puede
 .\out\tests\Tests.exe session .\mediciones\repeat-60.csv 60 15 70
 .\out\tests\Tests.exe session .\mediciones\sync2game.csv 60 15 70
 ```
+
+## Salida independiente en ventana
+
+La prueba usa una copia de la ventana de Assetto Corsa mediante Windows Graphics Capture. Una cadena DXGI independiente pide dos refrescos por imagen a 60 FPS en la pantalla de 120 Hz. El proceso de salida mantiene un máximo de un cuadro en cola y copia la captura más reciente disponible. El perfil NVIDIA del juego queda intacto. Se restauró su configuración original de OpenVR al terminar cada prueba. El overlay de pantalla estuvo abierto y Windows no lo reportó oculto en los sondeos. Una primera prueba sin foco no generó cuadros de salida. Se corrigió el orden de las ventanas antes de las siguientes mediciones.
+
+### Comparación a 60 FPS
+
+| V-Sync dentro del juego | Descartes de PresentMon | Intervalos NVAPI con dos refrescos | Rango de intervalos NVAPI | Huecos DXGI |
+| --- | ---: | ---: | ---: | ---: |
+| Apagado | 617 / 2377 | 701 / 2144 | 8,3000 a 41,6674 ms | 2139 / 2399 |
+| Encendido | 0 / 2359 | 2400 / 2400 | 16,6317 a 16,7024 ms | 0 / 2399 |
+
+Se tomaron los segundos [15, 55) de pantalla y PresentMon, y [5, 45) desde el inicio de la salida. Los relojes tienen distintos puntos de partida. El modo de presentación también cambió de Composed Flip a Hardware Composed Independent Flip. PresentMon rastreó la copia, no el ejecutable original. La espera mediana desde Present de la copia hasta la visualización estimada fue de 16,45 ms con V-Sync activado. Esta métrica excluye la espera previa al recoger el cuadro del juego.
+
+Con V-Sync activado se registraron 2400 capturas con marcas nuevas y 2399 pares consecutivos de identificadores de presentación. Los 2399 pares avanzaron dos refrescos. Las diferencias de SyncQPCTime oscilaron entre 16,6663 y 16,6683 ms. Hubo un paso de la fuente de un refresco y otro de tres. PresentMon señaló cinco saltos superiores a 1 ms y registró menos eventos que los otros dos canales. Su mayor error fue de 316,67 ms. Los otros canales no corroboraron esas pausas. Se conservan las tres trazas, sin rellenar huecos ni asumir la causa de la discrepancia.
+
+Las siguientes pruebas usan una espera de hasta 2 ms si al despertar sólo hay una captura intermedia. La aplicación no interpola contenido. Los indicadores de reutilización y de paso de la fuente se basan en marcas de captura. No certifican que el juego haya cambiado todos los píxeles.
+
+### Cambio de 60 a 30 FPS sin reiniciar el juego
+
+La prueba Direct3D propia validó el cambio desde el botón Apply. En el juego se envió el mismo cambio al proceso de salida por su entrada estándar a los 25 s. Se midieron [15, 30) y [40, 55) en la pantalla y en PresentMon, y [5, 20) y [30, 45) en la salida. Se guardaron las pasadas completas, incluido el arranque. Este [CSV](window.csv) reúne los resultados de las cinco pruebas comerciales con datos de salida.
+
+| Método | Pasos de origen irregulares a 60 | A 30 | Intervalos de pantalla correctos a 60 | A 30 |
+| --- | ---: | ---: | ---: | ---: |
+| Última captura recibida (`change`) | 3 / 899 | 229 / 449 | 900 / 900 | 450 / 450 |
+| Elección por marca de tiempo (`aligned`) | 0 / 899 | 0 / 449 | 900 / 900 | 450 / 450 |
+| Elección por marca y transición (`transition`) | 2 / 899 | 0 / 449 | 900 / 900 | 450 / 450 |
+
+El selector de la versión distribuida usa el último refresco sincronizado para calcular la marca de captura deseada. Deja un refresco de margen, unos 8,33 ms a 120 Hz. Puede conservar una captura futura para el siguiente cuadro. El grupo de ocho superficies de captura puede aumentar el consumo de memoria gráfica. En la prueba `aligned` también hubo dos pasos irregulares justo después del cambio y fuera de los tramos de la tabla.
+
+La versión `transition` guarda el primer cuadro del cambio y distingue el intervalo solicitado del que sigue en tránsito. En la traza completa, los dos pasos de transición todavía avanzaron dos refrescos cada uno. Los siguientes 749 pasos avanzaron cuatro cada uno sin huecos de DXGI, capturas reutilizadas ni saltos enteros de refresco en las marcas de origen. En la fase anterior de 60 FPS hubo una reutilización en la primera fila, tres huecos de DXGI, un error de refresco y nueve pasos de origen irregulares entre filas. La prueba no garantiza que todas las máquinas tengan exactamente dos pasos en tránsito.
+
+En los 15 s comparables de 30 FPS de la última prueba, la lectura de pantalla estuvo entre 33,3283 y 33,3400 ms. Las diferencias de DXGI estuvieron entre 33,3334 y 33,3356 ms. PresentMon registró 425 intervalos, cero descartes marcados y un error máximo de 400,02 ms. La lectura de pantalla registró 450 intervalos sin huecos en ese tramo, pero el seguimiento completo reportó 538 discontinuidades incluyendo el arranque y el cierre. Estas discrepancias siguen abiertas. Ninguna prueba demuestra variación cero en milisegundos o mide ópticamente la pantalla.
+
+### Cómo auditar los intervalos
+
+En el ZIP de datos, los archivos `*-pm.csv` son de PresentMon, `*-panel.csv` de NVAPI y `*-output.csv` de la cadena DXGI de salida. El registro de salida distingue el intervalo entre llamadas a Present (`present_ms`) de las marcas de sincronización (`sync_qpc`). Se puede volver a medir la variación desde la carpeta extraída.
+
+```powershell
+.\Compare-Output.ps1 .
+.\Analyze-Transition.ps1 transition-output.csv
+.\Analyze-Output.ps1 sync-output.csv 60 120 5 45 10000000
+.\Analyze-Panel.ps1 sync-panel.csv 2 120 15 55
+.\Analyze.ps1 sync-pm.csv 60 15 55
+```
+
+El campo `ZeroVariation` exige al menos dos intervalos válidos con idéntica duración, sin pérdidas de medición, errores de refresco ni saltos o repeticiones de la fuente. Es un criterio más estricto que el color de la curva. En este equipo, QPC cuenta 10 millones de ticks por segundo. El período nominal de 60 FPS equivale a 166666,666… ticks. Los intervalos enteros del reloj no permiten representar esa duración exacta en cada muestra.
