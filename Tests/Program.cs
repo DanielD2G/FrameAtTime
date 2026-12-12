@@ -4,6 +4,7 @@ if (args is ["session",var csvPath,var rateText,var startText,var endText])
     return OfflineSession.Run(csvPath,int.Parse(rateText),int.Parse(startText),int.Parse(endText));
 if (args is ["ui"]) return UiTest.Run();
 if (args is ["output"]) return UiTest.Run(output:true);
+if (args is ["auto"]) return UiTest.Run(auto:true);
 if (args is ["window-warp"]) return UiTest.Run(output:true,warp:true);
 if (args is ["rtx",var quality,var multiplier,var boost])
     return UiTest.Run(rtx:new RtxOptions(int.Parse(quality),int.Parse(multiplier),boost=="1"));
@@ -56,6 +57,10 @@ if (args.Length == 0)
     var rotation = new OutputStats();
     rotation.Read("120,0.01,8.33,123,0,1,1,1,1,100,1,300,10000000,2,0,23,1");
     if(rotation.Warped!=1 || rotation.Samples!=1) throw new Exception("Warp telemetry");
+    rotation.Read("120,0.02,8.33,83123,0,1,2,2,2,83100,1,83300,10000000,3,0,23,0,2,59.955");
+    if(rotation.AutoInput!=59.955 || rotation.Samples!=2 ||
+        rotation.Read("120,0.03,8.33,166123,0,1,3,3,3,166100,1,166300,10000000,4,0,23,0,1,NaN")!=null)
+        throw new Exception("Auto FPS telemetry");
     if (output.Read("60,0,16.62,123,0,2,101,302,302,1000") != null ||
         output.Read("60,0,16.65,166790,0,2,102,304,304,167667") is not { Fault:false, Shown:>0 } ||
         output.Read("60,0,16.64,166790,1,2,103,306,306,334333") is not { Fault:true } ||

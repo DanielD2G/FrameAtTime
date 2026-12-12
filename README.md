@@ -6,6 +6,8 @@ Limitador para Windows x64 con perfiles NVIDIA por aplicación y un módulo C++ 
 
 ## Uso
 
+Para que la aplicación elija los FPS por vos, pulsá **Auto FPS** y seleccioná una ventana o el ejecutable antes de abrir el juego. [Cómo funciona el ajuste automático](#auto-fps).
+
 1. Abrí `FrameAtTime.exe`. Al inicio se mide el reloj local. Este modo no limita juegos. Se suspende al minimizar la ventana si el overlay está oculto.
 2. Con el botón de cuatro cuadrados elegí el ejecutable de renderizado o una ventana abierta. Evitá seleccionar el launcher. La selección abre el perfil del controlador.
 3. Escribí un límite entre 20 y 1000 FPS y pulsá **Apply** o Enter. Reiniciá el juego para que lea la configuración. El perfil persiste al cerrar la utilidad y puede afectar a otros programas con el mismo nombre de archivo. Si el controlador agrupa varios ejecutables se pide confirmación.
@@ -28,6 +30,30 @@ En Assetto Corsa a 60 FPS, el error p99 de los intervalos mostrados pasó de 3,8
 | ![Gris](docs/gray.png) | ![Verde](docs/green.png) |
 
 El gráfico empieza **gris**. Pasa a **verde** con al menos 30 intervalos seguidos dentro de ±1,5 % del período objetivo y ±0,25 ms a la vez. Un intervalo fuera de tolerancia, un descarte o un salto detectado deja el gráfico gris hasta que entren 180 muestras válidas. Sin objetivo conocido permanece gris. Es un criterio visual elegido para la aplicación. Los cálculos y los CSV usan las mediciones originales.
+
+### Auto FPS
+
+1. Pulsá **Auto FPS** en la barra superior. Elegí una ventana abierta o usá **Choose game executable…** y seleccioná el archivo que renderiza el juego. Confirmá la captura en ventana SDR y usá V-Sync dentro del juego.
+2. Si elegiste un archivo, podés minimizar Frame At Time y abrir el juego como siempre. La espera busca la ruta exacta hasta que detecta la misma ventana en dos consultas consecutivas. Si hay varias instancias, elegí el PID desde **Auto FPS**. **Cancel** anula la espera.
+3. El overlay aparece al empezar. La flecha muestra los FPS de captura y el objetivo de salida. Los números grandes miden la salida con DXGI. **Ctrl + Alt + F** permite ocultarlo. Para fijar un valor, escribilo y pulsá **Apply**. **Auto FPS** retoma el control sobre esa misma salida. **Stop Auto** termina la captura. La selección dura una sesión.
+
+El ajuste controla la copia visible de la ventana. El juego sigue renderizando de forma independiente y conserva su perfil NVIDIA. La captura puede sumar latencia y carga de GPU. Si cambiás el tamaño de la ventana o de monitor, volvé a seleccionarla. Usalo sólo donde esté permitida la captura. Evitá HDR y pantalla completa exclusiva.
+
+El controlador arranca a la frecuencia de la pantalla y elige entre uno y cuatro refrescos por imagen, con un mínimo de 20 FPS nominales. A 120 Hz tiene disponibles 120, 60, 40 y 30 FPS. Cuenta las capturas con marca temporal nueva, incluso las que no se muestran. Baja después de dos períodos de un segundo con menos del 97 % de la tasa pedida o más de un 6 % de salidas repetidas o fuera de cadencia. Para subir exige cinco períodos de recuperación y aumenta la espera si acaba de fallar una subida. Minimizar el juego reinicia el historial de decisión.
+
+**Below … FPS floor** avisa que la fuente quedó por debajo del mínimo disponible. Si llegan 45 FPS y se muestran 40, el tiempo entre presentaciones puede ser regular y el movimiento de la fuente seguir siendo desigual. El gráfico conserva esas irregularidades. El CSV registra `captured` por presentación y `auto_input_fps` por período (0 durante la medición inicial y −1 en manual).
+
+| Fuente limitada a 45 FPS | Recuperación a 120 FPS |
+| --- | --- |
+| ![Salida automática a 40 FPS](docs/auto-low.png) | ![Salida recuperada](docs/auto-high.png) |
+
+En la prueba `Tests.exe auto` con la escena D3D11 propia y el monitor a 120 Hz, la fuente pasó de 120 a 45 FPS y volvió a 120. Con el overlay visible, Auto cambió de 120 a 40 a los 4,07 s, a 60 a los 13,22 s y a 120 a los 18,26 s. Después se probó **Apply** a 30 y se reactivó Auto. Los siguientes tramos de la misma captura excluyen las transiciones. Durante la caída inicial se repitieron cuadros mientras se confirmaba la menor capacidad. Estos datos corresponden a la copia presentada en este equipo.
+
+| Tramo del CSV (s) | Objetivo | Intervalos DXGI consecutivos | Media (ms) | Mínimo a máximo (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| 5–8 | 40 FPS | 119 | 25,0006 | 24,9999 a 25,0014 |
+| 14–18 | 60 FPS | 239 | 16,6671 | 16,6665 a 16,6677 |
+| 19–20,9 | 120 FPS | 227 | 8,3336 | 8,3332 a 8,3340 |
 
 ### Salida en ventana con cambio de FPS en vivo
 
@@ -113,6 +139,17 @@ while (running) {
 
 La aplicación de ejemplo [Probe.cpp](Native/Probe.cpp) usa un temporizador de alta resolución y QPC. Acumula fracciones de tick sin redondear el período a milisegundos enteros. Tras un retraso mayor que un cuarto del período, reinicia la referencia para evitar ráfagas. El tramo final de espera activa de hasta 0,8 ms consume CPU. Ningún temporizador puede asegurar que la GPU termine un cuadro a tiempo.
 
+Para ajustar el límite de renderizado en un motor que proporciona tiempos de trabajo, incluí [AutoPacer.hpp](Native/AutoPacer.hpp). Pasá la frecuencia racional de la pantalla y, en cada cuadro, el tiempo transcurrido y el trabajo de renderizado en milisegundos. Excluí del segundo dato las esperas del limitador y V-Sync. Con CPU y GPU solapadas usá el mayor de ambos tiempos de trabajo. El cálculo reserva un 5 % de margen. La política de sesión es la misma de `Pacer`.
+
+```cpp
+frame_at_time::AutoPacer limiter({120, 1});
+while (running) {
+    render();
+    const int target = limiter.wait(elapsedMs(), renderWorkMs(), sessionReportedByEngine());
+    swapChain->Present(0, flags);
+}
+```
+
 ## Compilación y pruebas
 
 Hace falta Windows x64, .NET 8 SDK y Visual Studio 2022 Build Tools con C++ x64 y Windows SDK 10.0.26100 con C++/WinRT. La salida experimental requiere Windows 10 1903 o posterior con captura de ventana disponible. La distribución requiere .NET Desktop Runtime 8 x64. El ZIP incluye Intel PresentMon 2.3.0 x64 con su [licencia](docs/PresentMon-LICENSE.txt). Al compilar desde el repositorio, el segundo comando descarga y verifica la herramienta opcional.
@@ -132,6 +169,7 @@ Las siguientes pruebas requieren una GPU Direct3D 11. Cerrá la utilidad antes d
 ```powershell
 .\out\tests\Tests.exe ui
 .\out\tests\Tests.exe output
+.\out\tests\Tests.exe auto
 .\Tests\Measure.ps1 -Seconds 15 | Format-Table
 ```
 

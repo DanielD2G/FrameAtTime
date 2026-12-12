@@ -16,7 +16,7 @@ namespace FrameAtTime;
 
 public partial class MainWindow : Window
 {
-    internal enum Mode { Clock, Direct3D, Warp, Profile, Replay, Output, Rtx }
+    internal enum Mode { Clock, Direct3D, Warp, Profile, Replay, Output, Rtx, Waiting }
     RtxOptions rtx=new();
     internal RtxStats? RtxMeasurements {get; private set;}
     Mode mode;
@@ -129,6 +129,12 @@ public partial class MainWindow : Window
             try
             {
                 child!.StandardInput.WriteLine(n);
+                if (automatic)
+                {
+                    AutoState(false);
+                    Status.Text = "Paced window: " + outputName;
+                    Hud.SourceLabel.Text = "Paced window · DXGI";
+                }
                 fps = n;
                 Plot.MarkChange(n);
                 Hud.ChangeRate(n);
@@ -274,7 +280,7 @@ public partial class MainWindow : Window
         catch (Exception ex) { Error(ex); }
     }
 
-    internal void StartOutput(string path,int id,int rate,WarpOptions? warp=null)
+    internal void StartOutput(string path,int id,int rate,WarpOptions? warp=null,bool auto=false)
     {
         if (!string.Equals(ExecutablePath.ForPid(id),path,StringComparison.OrdinalIgnoreCase))
             throw new IOException("Select the game window again.");
@@ -282,6 +288,7 @@ public partial class MainWindow : Window
         var window = process.MainWindowHandle;
         if (window == 0) throw new IOException("Select a visible game window.");
         var display = Displays.ForWindow(window);
+        if (auto) rate = (int)Math.Round(display.Hertz,MidpointRounding.AwayFromZero);
         if (display.Divisor(rate) == 0) throw new IOException($"Enter one of these rates: {display.FixedRates()}.");
         string folder = Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(
             Environment.SpecialFolder.LocalApplicationData),"FrameAtTime","Captures")).FullName;
@@ -302,17 +309,21 @@ public partial class MainWindow : Window
             outputStats = new OutputStats();
             outputDisplay = display;
             windowWarp=warp!=null;
-            Launch(Path.Combine(AppContext.BaseDirectory,"FrameAtTime.Output.exe"),$"{window} {id} {rate}{warp?.Args}",lines.Enqueue,true);
+            Launch(Path.Combine(AppContext.BaseDirectory,"FrameAtTime.Output.exe"),$"{window} {id} {rate}{(auto?" auto":warp?.Args)}",lines.Enqueue,true);
         }
         catch { Start(Mode.Clock); throw; }
         mode = Mode.Output;
+        ApplyButton.IsEnabled = Target.IsEnabled = true;
         fps = rate;
         Target.Text = fps.ToString();
         Plot.Target = fps;
         Plot.Reset("Waiting for DXGI display timestamps…");
         Hud.Reset(windowWarp?"Window warp · DXGI":"Paced window · DXGI",fps,true);
         Hud.Show();
-        Status.Text = (windowWarp?"Window warp: ":"Paced window: ")+Path.GetFileName(path);
+        outputName = Path.GetFileName(path);
+        Status.Text = (windowWarp?"Window warp: ":"Paced window: ")+outputName;
+        AutoState(auto);
+        if (auto) ShowAuto(null);
         Status.ToolTip = "Apply changes output only. Δ is the difference between the longest and shortest measured DXGI intervals at this rate.";
         Stats.Text = "Starting window capture…";
         Stats.ToolTip = file;
@@ -357,7 +368,17 @@ public partial class MainWindow : Window
                 (line.Length>0 && char.IsAsciiDigit(line[0])))) continue;
             outputFile!.WriteLine(line);
             var sample=RtxMeasurements!=null?RtxMeasurements.Read(line):outputStats!.Read(line);
-            if (sample.HasValue) buffer.Enqueue(sample.Value);
+            if (sample.HasValue)
+            {
+                if (automatic && outputStats?.AutoInput != null && sample.Value.Fps != fps)
+                {
+                    fps = sample.Value.Fps;
+                    if (!Target.IsKeyboardFocusWithin) Target.Text = fps.ToString();
+                    Plot.MarkChange(fps);
+                    Hud.ChangeRate(fps);
+                }
+                buffer.Enqueue(sample.Value);
+            }
         }
         outputFile!.Flush();
     }
@@ -438,6 +459,11 @@ public partial class MainWindow : Window
                 Item(m, "Saved  ·  " + Path.GetFileName(file), () => SelectProfile(file,0));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Error(ex); }
+        AddWindows(m,(file,id) => SelectProfile(file,id));
+        m.IsOpen = true;
+    }
+    void AddWindows(ContextMenu m,Action<string,int> select)
+    {
         m.Items.Add(new Separator());
         var available = new List<(string file,int id)>();
         foreach (var p in Process.GetProcesses())
@@ -456,10 +482,9 @@ public partial class MainWindow : Window
         foreach (var entry in available.OrderBy(v=>v.file))
             Item(m, $"{entry.file}   ·   {entry.id}", () =>
             {
-                try { SelectProfile(ExecutablePath.ForPid(entry.id), entry.id); }
+                try { select(ExecutablePath.ForPid(entry.id), entry.id); }
                 catch (System.ComponentModel.Win32Exception ex) { Error(ex); }
             });
-        m.IsOpen = true;
     }
     void Browse()
     {
@@ -647,6 +672,7 @@ public partial class MainWindow : Window
     }
     void Stop()
     {
+        AutoState(false);
         panel?.Dispose();
         panel = null;
         replay?.Dispose();
@@ -687,6 +713,7 @@ public partial class MainWindow : Window
     }
     void Refresh(object? sender,EventArgs e)
     {
+        if (mode == Mode.Waiting) { FindAutoWindow(); return; }
         if (child == null && trace == null && replay == null && panel == null) return;
         if(mode==Mode.Rtx)
         {
@@ -789,6 +816,7 @@ public partial class MainWindow : Window
         lastSample = Environment.TickCount64;
         if (outputStats is { } output)
         {
+            if (automatic) ShowAuto(output.AutoInput);
             Plot.InvalidateVisual();
             Hud.UpdateStats();
             var spread = output.SpreadUs is double us ? (us < 1000

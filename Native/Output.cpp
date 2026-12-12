@@ -17,6 +17,7 @@
 #include <cstring>
 #include "FramePacer.hpp"
 #include "Refresh.hpp"
+#include "AutoRate.hpp"
 #include "WindowWarp.hpp"
 
 using namespace winrt;
@@ -66,7 +67,7 @@ static frame_at_time::Refresh refreshFor(const wchar_t* device) {
     return {};
 }
 
-static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int delay,bool cursor) {
+static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int delay,bool cursor,bool automatic) {
     using namespace frame_at_time;
     if (!pid || !matches(source,pid) || source == GetDesktopWindow() || source == GetShellWindow()
         || (GetWindowLongPtrW(source,GWL_EXSTYLE)&WS_EX_TOPMOST)) return 2;
@@ -138,6 +139,12 @@ static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int d
     WindowWarp warp;
     if(fov) warp.setup(source,output,device.get(),context.get(),latest.get(),back.get(),fov,sensitivity,delay,cursor);
     int target = initial;
+    AutoRate tuner(refresh);
+    if (automatic && initial != tuner.target()) return 4;
+    Tick windowStart = 0, newest = 0;
+    unsigned inputs = 0, outputs = 0, faults = 0;
+    double inputRate = 0;
+    UINT lastId = 0, lastRefresh = 0;
     HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
     if (GetFileType(input) != FILE_TYPE_PIPE) return 1;
     int digits = 0;
@@ -153,7 +160,7 @@ static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int d
     // both the requested and the expected interval in the raw recording.
     auto queued = refresh.divisor(initial);
     auto expected = queued;
-    std::puts("fps,time_s,present_ms,source_ticks,reused,refreshes,present_id,present_refresh,sync_refresh,sync_qpc,expected_step,present_qpc,qpc_hz,submit_id,wanted_ticks,wait_us,warped");
+    std::puts("fps,time_s,present_ms,source_ticks,reused,refreshes,present_id,present_refresh,sync_refresh,sync_qpc,expected_step,present_qpc,qpc_hz,submit_id,wanted_ticks,wait_us,warped,captured,auto_input_fps");
     std::fflush(stdout);
     while (target && matches(source,pid)) {
         DWORD pending = 0;
@@ -163,8 +170,14 @@ static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int d
             DWORD n = 0;
             if (!ReadFile(input,chunk,std::min<DWORD>(sizeof chunk,pending),&n,nullptr)) break;
             for (DWORD i=0;i<n;++i) {
-                if (chunk[i]=='\n') { target = digits; digits = 0; }
-                else if (chunk[i]>='0' && chunk[i]<='9' && digits<=1000)
+                if (chunk[i]=='\n') {
+                    automatic = digits == -1;
+                    if (automatic) { tuner = AutoRate(refresh); windowStart = 0; }
+                    target = automatic ? tuner.target() : digits;
+                    digits = 0;
+                }
+                else if (chunk[i]=='A' && !digits && !fov) digits = -1;
+                else if (chunk[i]>='0' && chunk[i]<='9' && digits>=0 && digits<=1000)
                     digits = digits*10+(chunk[i]-'0');
                 else if (chunk[i]!='\r') return 4;
             }
@@ -183,6 +196,9 @@ static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int d
             previous = 0;
             anchor = 0;
             lastSource = 0;
+            windowStart = newest = 0;
+            inputRate = 0;
+            tuner.resetHistory();
             if (pendingFrame) { pendingFrame.Close(); pendingFrame = nullptr; }
             for (int i=0;i<8;++i) {
                 auto stale = pool.TryGetNextFrame();
@@ -217,6 +233,7 @@ static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int d
         if (WaitForSingleObjectEx(ready.get(),500,FALSE)!=WAIT_OBJECT_0) return 10;
         const auto wake = now();
         bool fresh = false;
+        unsigned captured = 0;
         // Select the frame for a specific refresh, not whichever frame happened
         // to arrive just before this thread woke. Keep one refresh of headroom.
         const Tick predicted = anchor+refresh.offset(expected-1);
@@ -237,6 +254,9 @@ static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int d
             }
             if (!frame) break;
             const auto ticks = frame.SystemRelativeTime().count();
+            // Count every new source frame, including those skipped when the
+            // output is slower. A deferred frame can appear in two iterations.
+            if (ticks > newest) { newest = ticks; ++captured; }
             const auto actual = frame.ContentSize();
             if (actual.Width != size.Width || actual.Height != size.Height) return 9;
             if (ticks > selected) {
@@ -279,14 +299,35 @@ static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int d
         DXGI_FRAME_STATISTICS stats{};
         if (FAILED(chain->GetFrameStatistics(&stats))) stats = {};
         const auto sync = stats.SyncQPCTime.QuadPart;
+        if (automatic) {
+            if (!windowStart || stamp-previous > freq/2) {
+                tuner.resetHistory();
+                windowStart = stamp;
+                inputs = outputs = faults = 0;
+                inputRate = 0;
+            } else {
+                inputs += captured;
+                ++outputs;
+                if (!fresh || (lastId && stats.PresentCount == lastId+1 &&
+                    stats.PresentRefreshCount-lastRefresh != expected)) ++faults;
+                if (stamp-windowStart >= freq) {
+                    inputRate = double(inputs)*freq/(stamp-windowStart);
+                    target = tuner.observe(inputRate,double(faults)/outputs);
+                    windowStart = stamp;
+                    inputs = outputs = faults = 0;
+                }
+            }
+            lastId = stats.PresentCount;
+            lastRefresh = stats.PresentRefreshCount;
+        }
         anchor = sync > 0 && stats.SyncRefreshCount == stats.PresentRefreshCount &&
             std::abs(stamp-sync) < freq*refresh.offset(2*count)/10'000'000
             ? (sync/freq)*10'000'000LL+(sync%freq)*10'000'000LL/freq : 0;
         if (previous) {
-            if (std::printf("%d,%.7f,%.7f,%lld,%d,%u,%u,%u,%u,%lld,%u,%lld,%lld,%u,%lld,%lld,%d\n",rate,double(stamp-start)/freq,
+            if (std::printf("%d,%.7f,%.7f,%lld,%d,%u,%u,%u,%u,%lld,%u,%lld,%lld,%u,%lld,%lld,%d,%u,%.3f\n",rate,double(stamp-start)/freq,
                 double(stamp-previous)*1000.0/freq,lastSource,!fresh,count,stats.PresentCount,
                 stats.PresentRefreshCount,stats.SyncRefreshCount,stats.SyncQPCTime.QuadPart,expected,
-                stamp,freq,submitted,wanted,(stamp-wake)*1'000'000/freq,corrected)<0 || std::fflush(stdout)) break;
+                stamp,freq,submitted,wanted,(stamp-wake)*1'000'000/freq,corrected,captured,automatic?inputRate:-1.)<0 || std::fflush(stdout)) break;
         }
         expected = queued;
         queued = count;
@@ -302,7 +343,8 @@ static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int d
 
 int main(int argc,char** argv) {
     if (argc==2 && !std::strcmp(argv[1],"--signal")) return refreshFor(nullptr).denominator ? 0 : 3;
-    if (argc!=4 && argc!=7 && argc!=8) return 1;
+    bool automatic=argc==5 && !std::strcmp(argv[4],"auto");
+    if (!automatic && argc!=4 && argc!=7 && argc!=8) return 1;
     bool cursor=argc==8;
     if(cursor && std::strcmp(argv[7],"cursor")) return 1;
     int fov=0,sensitivity=0,delay=0;
@@ -313,7 +355,7 @@ int main(int argc,char** argv) {
     try {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         init_apartment(apartment_type::multi_threaded);
-        return run(reinterpret_cast<HWND>(std::strtoull(argv[1],nullptr,10)),std::strtoul(argv[2],nullptr,10),std::atoi(argv[3]),fov,sensitivity,delay,cursor);
+        return run(reinterpret_cast<HWND>(std::strtoull(argv[1],nullptr,10)),std::strtoul(argv[2],nullptr,10),std::atoi(argv[3]),fov,sensitivity,delay,cursor,automatic);
     } catch (const hresult_error& ex) {
         std::fwprintf(stderr,L"Capture failed (0x%08x): %ls\n",static_cast<unsigned>(ex.code().value),ex.message().c_str());
         return 12;

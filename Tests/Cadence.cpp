@@ -1,5 +1,6 @@
 #include "../Native/FramePacer.hpp"
 #include "../Native/Refresh.hpp"
+#include "../Native/AutoPacer.hpp"
 #include "../Native/Rotation.hpp"
 #include <cassert>
 #include <cstdio>
@@ -7,6 +8,38 @@
 using namespace frame_at_time;
 
 int main() {
+    RenderBudget budget({120,1});
+    int limit = 0;
+    for(int i=0;i<100;++i) limit = budget.observe(20,19,Session::OfflineOptIn);
+    assert(limit==40);
+    // At 40 FPS only 6 ms is spent rendering, the rest is limiter wait.
+    for(int i=0;i<200;++i) limit = budget.observe(25,6,Session::OfflineOptIn);
+    assert(limit==120);
+    assert(budget.observe(20,19,Session::Protected)==0 && budget.observe(20,19)==0);
+    assert(RenderBudget({120,0}).observe(10,5,Session::OfflineOptIn)==0);
+    AutoRate tuner({120,1});
+    assert(tuner.observe(41,0)==120 && tuner.observe(120,0)==120);
+    assert(tuner.observe(45,.6)==120 && tuner.observe(45,.6)==40);
+    for(int i=0;i<4;++i) assert(tuner.observe(120,0)==40);
+    assert(tuner.observe(60,0)==60);
+    for(int i=0;i<10;++i) assert(tuner.observe(i%2?118:120,0)==60);
+    for(int i=0;i<4;++i) assert(tuner.observe(120,0)==60);
+    tuner.resetHistory();
+    for(int i=0;i<4;++i) assert(tuner.observe(120,0)==60);
+    assert(tuner.observe(120,0)==120);
+    assert(tuner.observe(120,.08)==120 && tuner.observe(120,.08)==60);
+    for(int i=0;i<10;++i) assert(tuner.observe(120,0)==60);
+    assert(tuner.observe(12,.8)==60 && tuner.observe(12,.8)==30);
+    AutoRate fractional({60000,1001});
+    assert(fractional.observe(30,.5)==60 && fractional.observe(30,.5)==30);
+    assert(fractional.observe(18,.3)==30 && fractional.observe(18,.3)==20);
+    assert(fractional.observe(11,.4)==20 && fractional.observe(11,.4)==20);
+    for(double value : {29.,31.,30.,29.,31.}) limit = fractional.observe(value,0);
+    assert(limit==30);
+    AutoRate fast({144,1});
+    assert(fast.observe(90,.3)==144 && fast.observe(90,.3)==72);
+    for(int i=0;i<20;++i) assert(fast.observe(72,0)==72);
+    std::puts("Auto FPS downshift, recovery, hysteresis, display and floor tests passed.");
     RecentMotion mouse;
     mouse.add(10,20,-2);
     mouse.add(25,3,4);

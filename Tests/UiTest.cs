@@ -70,7 +70,7 @@ static class UiTest
     static extern bool PostMessageW(nint hwnd, int message, nint wParam, nint lParam);
     [DllImport("user32.dll")]
     static extern bool IsWindowVisible(nint hwnd);
-    public static int Run(int externalPid=0,string? replay=null,bool output=false,RtxOptions? rtx=null,bool warp=false,int finalRate=30)
+    public static int Run(int externalPid=0,string? replay=null,bool output=false,RtxOptions? rtx=null,bool warp=false,int finalRate=30,bool auto=false)
     {
         int result = 1;
         var thread = new Thread(() =>
@@ -100,6 +100,62 @@ static class UiTest
                         image.Save(output);
                     }
                     void Click(Button b) => b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    if (auto)
+                    {
+                        string path = Path.Combine(AppContext.BaseDirectory,"FrameAtTime.Probe.exe");
+                        win.ArmAuto(path);
+                        Assert(!win.ApplyButton.IsEnabled && win.AutoLabel.Text=="Cancel");
+                        Click(win.AutoButton);
+                        Assert(win.ApplyButton.IsEnabled && win.AutoLabel.Text=="Auto FPS");
+                        win.ArmAuto(path);
+                        await Task.Delay(300);
+                        Capture("auto-wait");
+                        using var source = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path,"--source 120") {
+                            UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true })!;
+                        var drain = source.StandardOutput.ReadToEndAsync();
+                        try
+                        {
+                            for(int i=0;i<60 && win.Hud.Frames<60;i++) await Task.Delay(100);
+                            Console.WriteLine(win.Stats.ToolTip);
+                            Assert(win.Hud.IsVisible && win.Hud.Frames>=60 && win.AutoLabel.Text=="Stop Auto");
+                            async Task Watch(int seconds)
+                            {
+                                for(int i=0;i<seconds;i++) {
+                                    await Task.Delay(1000);
+                                    Assert(win.Hud.IsVisible);
+                                    Console.WriteLine($"{win.Status.Text}  {win.Stats.Text}  {win.Hud.Detail.Text}");
+                                }
+                            }
+                            await Watch(2);
+                            source.StandardInput.WriteLine(45);
+                            await Watch(6);
+                            Capture("auto-low");
+                            Capture("auto-low-overlay",win.Hud);
+                            Assert(win.Plot.Target==40 && win.Plot.Mean is >24 and <26);
+                            source.StandardInput.WriteLine(120);
+                            await Watch(12);
+                            Capture("auto-high");
+                            Capture("auto-high-overlay",win.Hud);
+                            Assert(win.Plot.Target==120 && win.Plot.Mean is >7 and <10);
+                            win.Target.Text = "30";
+                            Click(win.ApplyButton);
+                            await Watch(2);
+                            Assert(win.AutoLabel.Text=="Auto FPS" && win.Plot.Target==30 && win.Plot.Mean is >31 and <35);
+                            Click(win.AutoButton);
+                            await Watch(1);
+                            Assert(win.AutoLabel.Text=="Stop Auto" && win.Plot.Target==120);
+                        }
+                        finally
+                        {
+                            source.StandardInput.Close();
+                            await source.WaitForExitAsync();
+                            await drain;
+                        }
+                        await Task.Delay(800);
+                        Assert(!win.Hud.IsVisible && win.AutoLabel.Text=="Auto FPS");
+                        result=0;
+                        return;
+                    }
                     if(rtx!=null)
                     {
                         var settings=new RtxWindow(60,rtx) { Owner=win };

@@ -14,6 +14,14 @@
             <TextBlock Text="Frame At Time" Margin="7,0" FontSize="14" VerticalAlignment="Center"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" WindowChrome.IsHitTestVisibleInChrome="True">
+            <Button Name="AutoButton" Click="AutoClick" Height="24" Width="92" Margin="0,0,7,0" FontSize="13"
+                    ToolTip="Automatically adjust paced output for a game window" AutomationProperties.Name="Auto FPS">
+                <StackPanel Orientation="Horizontal">
+                    <Path Stroke="{Binding Foreground, ElementName=AutoButton}" StrokeThickness="1.5" StrokeLineJoin="Round"
+                          Data="M0 7H3L6 1L9 12L12 7H16" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <TextBlock Name="AutoLabel" Text="Auto FPS"/>
+                </StackPanel>
+            </Button>
             <Button Style="{StaticResource Caption}" Content="&#xE921;" Click="Minimize" AutomationProperties.Name="Minimize"/>
             <Button Style="{StaticResource Caption}" Content="&#xE922;" Click="Maximize" AutomationProperties.Name="Maximize"/>
             <Button Style="{StaticResource Caption}" Content="&#xE8BB;" Click="Exit" AutomationProperties.Name="Close"/>

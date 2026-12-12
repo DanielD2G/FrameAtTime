@@ -20,11 +20,12 @@ internal sealed class OutputStats
     public int Gaps { get; private set; }
     public int Misses { get; private set; }
     public int Samples { get; private set; }
+    public double? AutoInput { get; private set; }
     public Sample? Read(string line)
     {
         var fields = line.Split(',');
-        if (fields.Length is not (10 or 11 or 16 or 17) ||
-            fields.Length==17 && fields[16] is not ("0" or "1") || !int.TryParse(fields[0],out var fps) ||
+        if (fields.Length is not (10 or 11 or 16 or 17 or 19) ||
+            fields.Length>=17 && fields[16] is not ("0" or "1") || !int.TryParse(fields[0],out var fps) ||
             !long.TryParse(fields[3],out long nextSource) || nextSource <= 0 ||
             !double.TryParse(fields[2],CultureInfo.InvariantCulture,out var present) ||
             !double.IsFinite(present) || present <= 0 || fields[4] is not ("0" or "1") ||
@@ -33,6 +34,11 @@ internal sealed class OutputStats
             !uint.TryParse(fields[8],out uint sync) || !long.TryParse(fields[9],out long qpc)) return null;
         uint step = count;
         if (fields.Length >= 11 && (!uint.TryParse(fields[10],out step) || step is <1 or >4)) return null;
+        double input = -1;
+        if (fields.Length == 19 && (!uint.TryParse(fields[17],out uint captured) || captured > 8 ||
+            !double.TryParse(fields[18],CultureInfo.InvariantCulture,out input) || !double.IsFinite(input) ||
+            (input < 0 && input != -1))) return null;
+        AutoInput = input < 0 ? null : input;
         if (rate != fps)
         {
             rate = fps;
@@ -42,7 +48,7 @@ internal sealed class OutputStats
             clock = 0;
         }
         var repeated = fields[4] == "1";
-        if(fields.Length==17 && fields[16]=="1") Warped++;
+        if(fields.Length>=17 && fields[16]=="1") Warped++;
         if (repeated) Reused++;
         bool uneven = Samples > 0 && Math.Abs((nextSource-source)*fps*count/1e7-step) > .5;
         if (uneven && !repeated) UnevenSource++;
