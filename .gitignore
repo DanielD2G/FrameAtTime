@@ -1,0 +1,11 @@
+bin/
+obj/
+out/
+.vs/
+*.user
+*.obj
+*.pdb
+*.log
+*.csv
+*.zip
+!docs/*.csv

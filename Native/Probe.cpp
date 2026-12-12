@@ -1,0 +1,136 @@
+#define NOMINMAX
+#include "FramePacer.hpp"
+#include <d3d11_1.h>
+#include <dxgi1_5.h>
+#include <wrl/client.h>
+#include <atomic>
+#include <cstdio>
+#include <cstdlib>
+#include <thread>
+#include <cmath>
+#include <string_view>
+
+using Microsoft::WRL::ComPtr;
+using namespace frame_at_time;
+
+static void check(HRESULT hr) {
+    if (FAILED(hr)) {
+        std::fprintf(stderr, "Direct3D error 0x%08lX\n", hr);
+        std::exit(2);
+    }
+}
+
+class Scene {
+    HWND window = nullptr;
+    ComPtr<ID3D11DeviceContext1> context;
+    ComPtr<IDXGISwapChain1> chain;
+    ComPtr<ID3D11RenderTargetView> target;
+    UINT flags = 0;
+public:
+    void open() {
+        constexpr int w = 480, h = 132;
+        RECT work{};
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+        window = CreateWindowExW(WS_EX_TOOLWINDOW, L"STATIC", L"Frame At Time   /   D3D11",
+            WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN, work.right - w - 32, work.bottom - h - 48,
+            w, h, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+        if (!window) std::exit(3);
+        ComPtr<ID3D11Device> device;
+        ComPtr<ID3D11DeviceContext> base;
+        check(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0,
+            D3D11_SDK_VERSION, &device, nullptr, &base));
+        check(base.As(&context));
+        ComPtr<IDXGIDevice> dxgi;
+        ComPtr<IDXGIAdapter> adapter;
+        ComPtr<IDXGIFactory2> factory;
+        check(device.As(&dxgi));
+        check(dxgi->GetAdapter(&adapter));
+        check(adapter->GetParent(IID_PPV_ARGS(&factory)));
+        DXGI_ADAPTER_DESC info{};
+        check(adapter->GetDesc(&info));
+        std::fwprintf(stderr, L"%ls\n", info.Description);
+        ComPtr<IDXGIFactory5> modern;
+        BOOL tearing = FALSE;
+        if (SUCCEEDED(factory.As(&modern)))
+            modern->CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING, &tearing, sizeof tearing);
+        DXGI_SWAP_CHAIN_DESC1 desc{};
+        desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        desc.SampleDesc.Count = 1;
+        desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+        desc.BufferCount = 3;
+        desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+        if (tearing) {
+            desc.Flags = DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
+            flags = DXGI_PRESENT_ALLOW_TEARING;
+        }
+        check(factory->CreateSwapChainForHwnd(device.Get(), window, &desc, nullptr, nullptr, &chain));
+        factory->MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER);
+        ComPtr<ID3D11Texture2D> buffer;
+        check(chain->GetBuffer(0, IID_PPV_ARGS(&buffer)));
+        check(device->CreateRenderTargetView(buffer.Get(), nullptr, &target));
+        ShowWindow(window, SW_SHOWNOACTIVATE);
+    }
+    bool render(double time) {
+        MSG msg;
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&msg);
+        if (!IsWindow(window)) return false;
+        constexpr float bg[]{.115f,.115f,.115f,1}, grid[]{.24f,.24f,.24f,1}, mint[]{0,.8f,.6f,1};
+        context->ClearRenderTargetView(target.Get(), bg);
+        RECT ticks[11];
+        for (int i=0; i<11; ++i) ticks[i] = {32 + i*40, 39, 34 + i*40, 52};
+        context->ClearView(target.Get(), grid, ticks, 11);
+        const int x = 232 + static_cast<int>(200 * std::sin(time * 3.14159265));
+        const RECT bar{x-3,14,x+4,77};
+        context->ClearView(target.Get(), mint, &bar, 1);
+        return true;
+    }
+    void present() { check(chain->Present(0, flags)); }
+    ~Scene() { if (window) DestroyWindow(window); }
+};
+
+// Benchmark: --d3d FPS seconds. Live preview: --clock or --d3d FPS, stdin updates.
+int main(int argc, char** argv) {
+    if (argc != 3 && argc != 4) return 1;
+    const bool graphics = std::string_view(argv[1]) == "--d3d";
+    if (!graphics && std::string_view(argv[1]) != "--clock") return 1;
+    const bool live = argc == 3;
+    const int seconds = live ? 0 : std::atoi(argv[3]);
+    static std::atomic<int> fps{std::atoi(argv[2])};
+    if ((!live && (seconds < 1 || seconds > 3600)) || fps > 1000 ||
+        (fps < 20 && !(graphics && !live && fps == 0))) return 1;
+    if (live) {
+        std::thread([] {
+            char buf[32];
+            while (std::fgets(buf, sizeof buf, stdin)) {
+                const int rate = std::atoi(buf);
+                if (rate == 0) break;
+                if (rate >= 20 && rate <= 1000) fps = rate;
+            }
+            fps = -1;
+        }).detach();
+    }
+    Scene scene;
+    if (graphics) scene.open();
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+    Pacer pacer;
+    const auto hz = frequency(), start = now();
+    Tick last = 0;
+    int previous = -1;
+    std::puts("fps,time_s,interval_ms");
+    for (;;) {
+        const int rate = fps;
+        const double time = double(now() - start) / hz;
+        if (rate < 0 || (!live && time >= seconds) || (graphics && !scene.render(time))) break;
+        pacer.wait(rate, Session::OfflineOptIn);
+        const auto timestamp = now();
+        if (graphics) scene.present();
+        if (previous == rate) {
+            if (std::printf("%d,%.7f,%.7f\n", rate, double(timestamp-start)/hz,
+                    (timestamp-last)*1000.0/hz) < 0) return 4;
+            if (live && std::fflush(stdout)) return 4;
+        }
+        previous = rate;
+        last = timestamp;
+    }
+    return 0;
+}
