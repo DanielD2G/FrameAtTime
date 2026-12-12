@@ -4,22 +4,32 @@
 
 Frame At Time mide el tiempo entre cuadros, permite guardar límites por juego en perfiles NVIDIA y ajusta automáticamente la salida de una ventana. También incluye un módulo C++ para motores que controlan el renderizado directamente.
 
-![Auto FPS en la prueba Direct3D 11 a 120 FPS](docs/auto-high.png)
+![Inicio con cinco sesiones de Assetto Corsa](docs/home.png)
 
 ## Uso
 
 Ejecutá **[FrameAtTime-Setup.exe](https://github.com/DanielD2G/FrameAtTime/releases/latest/download/FrameAtTime-Setup.exe)**. Si usabas el ZIP 0.1.0, cerrá esa copia e instalá la nueva una vez. Se conservan los perfiles y las capturas. El instalador comprueba si tenés [.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/es-es/download/dotnet/8.0). Windows puede advertir que el instalador no tiene firma digital. Podés verificar la suma SHA-256 en [Releases](https://github.com/DanielD2G/FrameAtTime/releases).
 
-**Actualizaciones automáticas.** La versión instalada consulta la última publicación estable al abrir y cada cuatro horas en una sesión normal. Descarga el paquete en segundo plano, verifica su integridad y lo instala cuando cerrás la última ventana. También podés usar **Menú → Check for updates**. Las versiones preliminares quedan excluidas. El [ZIP portátil](https://github.com/DanielD2G/FrameAtTime/releases/latest/download/FrameAtTime-win-x64.zip) se actualiza manualmente.
+**Actualizaciones automáticas.** La versión instalada consulta la última publicación estable al abrir y cada cuatro horas en una sesión normal. Descarga el paquete en segundo plano, verifica su integridad y lo instala cuando elegís salir desde la bandeja. También podés usar **Menú → Check for updates**. Las versiones preliminares quedan excluidas. El [ZIP portátil](https://github.com/DanielD2G/FrameAtTime/releases/latest/download/FrameAtTime-win-x64.zip) se actualiza manualmente.
 
 Para que la aplicación elija los FPS por vos, pulsá **Auto FPS** y seleccioná una ventana o el ejecutable antes de abrir el juego. [Cómo funciona el ajuste automático](#auto-fps).
 
-1. Abrí `FrameAtTime.exe`. Al inicio se mide el reloj local. Este modo no limita juegos. Se suspende al minimizar la ventana si el overlay está oculto.
+1. Abrí `FrameAtTime.exe`. Aparece tu biblioteca de juegos. **Open meter** abre la prueba del reloj local.
 2. Con el botón de cuatro cuadrados elegí el ejecutable de renderizado o una ventana abierta. Evitá seleccionar el launcher. La selección abre el perfil del controlador.
 3. Escribí un límite entre 20 y 1000 FPS y pulsá **Apply** o Enter. Reiniciá el juego para que lea la configuración. El perfil persiste al cerrar la utilidad y puede afectar a otros programas con el mismo nombre de archivo. Si el controlador agrupa varios ejecutables se pide confirmación.
 4. Para deshacer el cambio, elegí el juego guardado y usá **Restore previous NVIDIA limit** en el menú o aplicá 0. El respaldo se guarda en `%LOCALAPPDATA%\FrameAtTime\Profiles`. Evitá editar el perfil desde otra herramienta al mismo tiempo.
 
 El alfiler mantiene la ventana visible. El menú **Direct3D 11 test** abre una prueba con movimiento propia. Permite cambiar FPS mientras corre. **Local timing test** vuelve a medir sólo el reloj. La escala vertical de la curva abarca ±50 % del intervalo objetivo con un mínimo de ±2 ms. Los extremos fuera de rango se recortan. Cada punto representa una muestra, el texto promedia hasta 120 intervalos. En un perfil sin datos se muestra un aviso.
+
+### Biblioteca e historial
+
+Agregá un ejecutable con **+**. Con el juego abierto, usá **Measure** para medir con PresentMon sin cambiar el límite, o **Use Auto** para ajustar la salida. Windows puede pedir permisos para medir. Registrar un juego por sí solo no inicia capturas.
+
+Seleccioná una sesión para consultar la curva de FPS, la media y el p99 del tiempo de cuadro. **Auto applied** muestra el último objetivo real y hasta ocho decisiones recientes. **Auto estimate** usa el mismo algoritmo con hasta 120 segundos de tasas de entrada. Si ya tenías otro límite, si la captura pierde cuadros o si cambiás de pantalla, el resultado puede variar. Desde **•••** podés importar archivos PresentMon v1 que coincidan con el ejecutable. La estimación usa la frecuencia de la pantalla donde está la biblioteca.
+
+Minimizar o pulsar la **X** mantiene la sesión activa en la bandeja del sistema. Hacé clic en el icono para volver. Con clic derecho podés detener la sesión o elegir **Exit Frame At Time** para salir y aplicar una actualización pendiente. Si abrís la app de nuevo, vuelve la biblioteca. Usá `--new-window` para otra sesión independiente.
+
+El historial guarda hasta 64 juegos, 12 sesiones por juego y 64 puntos por curva en `%LOCALAPPDATA%\FrameAtTime\history.json`, con un máximo de **512 KiB**. Se conservan las sesiones más recientes. Los CSV completos son opcionales y quedan fuera del límite. Activá **Menu → Detailed CSV for new sessions** antes de medir si querés guardar el detalle. Al salir se desactiva. Los benchmarks de 30 segundos siempre guardan un CSV.
 
 ### Cadencia fija para juegos NVIDIA
 
@@ -73,7 +83,7 @@ En la prueba `Tests.exe auto` con la escena D3D11 propia y el monitor a 120 Hz, 
 
 Una segunda sesión de Frame At Time no puede tomar la misma ventana. Los primeros dos pasos tras un cambio pueden conservar el intervalo anterior. El CSV guarda la solicitud en `refreshes` y el paso esperado en `expected_step`. Ver [pruebas en Assetto Corsa y diferencias entre mediciones](docs/mediciones.md#salida-independiente-en-ventana).
 
-Se usa [Windows Graphics Capture](https://learn.microsoft.com/windows/win32/api/windows.graphics.capture.interop/nf-windows-graphics-capture-interop-igraphicscaptureiteminterop-createforwindow) para la ventana seleccionada y [una cola DXGI de un cuadro](https://learn.microsoft.com/windows/win32/api/dxgi1_3/nf-dxgi1_3-idxgiswapchain2-getframelatencywaitableobject) para la salida. Las imágenes se procesan en memoria. Sólo se guarda telemetría en `Captures\output-*.csv`. El gráfico usa marcas de sincronización consecutivas de [DXGI](https://learn.microsoft.com/windows/win32/api/dxgi/ns-dxgi-dxgi_frame_statistics) cuando coinciden con los refrescos de presentación.
+Se usa [Windows Graphics Capture](https://learn.microsoft.com/windows/win32/api/windows.graphics.capture.interop/nf-windows-graphics-capture-interop-igraphicscaptureiteminterop-createforwindow) para la ventana seleccionada y [una cola DXGI de un cuadro](https://learn.microsoft.com/windows/win32/api/dxgi1_3/nf-dxgi1_3-idxgiswapchain2-getframelatencywaitableobject) para la salida. Las imágenes se procesan en memoria. Con el registro detallado activado se guarda telemetría en `Captures\output-*.csv`. El gráfico usa marcas de sincronización consecutivas de [DXGI](https://learn.microsoft.com/windows/win32/api/dxgi/ns-dxgi-dxgi_frame_statistics) cuando coinciden con los refrescos de presentación.
 
 La ventana principal muestra **Δ**, la diferencia entre el mayor y el menor intervalo válido de DXGI desde que empezó la tasa actual. Incluye los saltos medibles del arranque. Excluye pares sin marcas válidas y pasos pendientes de la tasa anterior. Una línea visualmente plana puede tener una Δ positiva.
 
@@ -88,8 +98,8 @@ Frame At Time no inyecta DLL, no modifica archivos del juego y no clasifica la p
 ![Overlay de Frame At Time](docs/overlay.png)
 
 - Seleccioná la **ventana abierta** del juego desde los cuatro cuadrados. Si cambiaste el límite y reiniciaste el juego, elegí el nuevo proceso. Un perfil guardado por sí solo no aporta datos en vivo.
-- **Ctrl + Alt + F** muestra u oculta el overlay externo. Al mostrarlo por primera vez con un proceso seleccionado se inicia la captura. También podés elegir **Track live + save CSV**. Aceptá el aviso de Windows sólo si querés medir ese título. Si otra aplicación usa el atajo, usá el menú.
-- **Benchmark 30 seconds** deja cinco segundos para volver al juego y mide treinta. El overlay queda visible con el resultado. Las pruebas gráficas locales también lo muestran. **Stop tracking** cierra la sesión en vivo. Ocultar el overlay mantiene la captura. Las sesiones en vivo generan CSV que crecen con la duración. **Open captures folder** abre `%LOCALAPPDATA%\FrameAtTime\Captures`.
+- **Ctrl + Alt + F** muestra u oculta el overlay externo. Al mostrarlo por primera vez con un proceso seleccionado se inicia la captura. También podés elegir **Track live**. Aceptá el aviso de Windows sólo si querés medir ese título. Si otra aplicación usa el atajo, usá el menú.
+- **Benchmark 30 seconds** deja cinco segundos para volver al juego y mide treinta. El overlay queda visible con el resultado. Las pruebas gráficas locales también lo muestran. **Stop tracking** cierra la sesión en vivo. Ocultar el overlay mantiene la captura. Los CSV opcionales crecen con la duración de las sesiones. **Open captures folder** abre `%LOCALAPPDATA%\FrameAtTime\Captures`.
 - En el seguimiento por proceso, ambos gráficos muestran los intervalos entre cambios de imagen según PresentMon. Los FPS del overlay promedian las últimas 30 muestras y el p99 es el percentil de los últimos 180 tiempos de cuadro. El error p99 final mide la desviación absoluta respecto del límite. Los descartes se cuentan por separado. [Definiciones de PresentMon](https://github.com/GameTechDev/PresentMon/blob/main/README-ConsoleApplication.md).
 - El seguimiento de pantalla consulta [NVAPI](https://github.com/NVIDIA/nvapi/blob/51e5aae4bc40c3ccd3fb7d4dfd94256e7bfc496e/nvapi.h) sin UAC. Incluye el escritorio y otras aplicaciones. El HUD indica el peor error desde el inicio o el último cambio de objetivo, los recuentos de refrescos incorrectos (`off`) en modo fijo y las discontinuidades de muestreo (`gaps`). Sin objetivo muestra el máximo reciente. Se conserva el CSV al cambiar el perfil desde la misma pantalla. Se convierten las marcas de tiempo usando la frecuencia de QPC, verificada en este equipo a 10 MHz. El encabezado de NVIDIA no especifica la unidad para todos los controladores.
 - Es una ventana externa transparente. El modo de pantalla completa exclusiva puede ocultarla y el compositor puede cambiar el modo de presentación. Las pruebas locales miden llamadas de CPU. El seguimiento externo necesita [permisos ETW](https://learn.microsoft.com/windows/win32/api/evntrace/nf-evntrace-starttracew). El auxiliar de captura solicita UAC cuando el usuario no tiene permisos para controlar sesiones ETW y ejecuta la versión verificada de Intel PresentMon con el PID elegido. Se usa la primera cadena con datos válidos.
@@ -185,7 +195,7 @@ Con `-Driver` se modifica temporalmente sólo el perfil de `FrameAtTime.Probe.ex
 
 [GitHub Actions](.github/workflows/windows.yml) compila para Windows x64, ejecuta las pruebas deterministas y verifica el ZIP en cada pull request, actualización de `main` o ejecución manual. Las pruebas gráficas se realizan por separado en un equipo con GPU.
 
-Para publicar una versión, elegí un commit probado en `main`, creá una etiqueta nueva con `git tag v0.3.0` y subila con `git push origin v0.3.0`. Reemplazá el ejemplo por la versión que corresponda. Las etiquetas con sufijo `-alpha.1`, `-beta.1` o `-rc.1` generan versiones preliminares. Al subir la etiqueta se publican el instalador, el ZIP, sus sumas SHA-256 y los archivos JSON y NUPKG que usa [Velopack](docs/Velopack-LICENSE.txt) para actualizar.
+Para publicar una versión, elegí un commit probado en `main`, creá una etiqueta nueva con `git tag v0.4.0` y subila con `git push origin v0.4.0`. Reemplazá el ejemplo por la versión que corresponda. Las etiquetas con sufijo `-alpha.1`, `-beta.1` o `-rc.1` generan versiones preliminares. Al subir la etiqueta se publican el instalador, el ZIP, sus sumas SHA-256 y los archivos JSON y NUPKG que usa [Velopack](docs/Velopack-LICENSE.txt) para actualizar.
 
 ### Sesiones independientes de análisis
 

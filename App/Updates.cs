@@ -21,8 +21,9 @@ internal sealed class Updates
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromHours(4) };
     VelopackAsset? ready;
     Task<string>? checking;
+    internal bool Pending => ready != null;
 
-    internal string Label => ready != null ? $"Install v{ready.Version} on exit" :
+    internal string Label => ready != null ? $"Update ready · v{ready.Version}" :
         checking is { IsCompleted: false } ? "Checking for updates…" : $"Check for updates · v{manager.CurrentVersion}";
 
     internal Updates(UpdateManager manager, IVelopackLocator locator)
@@ -84,7 +85,7 @@ internal sealed class Updates
         }
     }
 
-    string ReadyMessage() => $"Version {ready!.Version} is ready. It will install when you close all Frame At Time windows.";
+    string ReadyMessage() => $"Version {ready!.Version} is ready. Choose Exit and update from the tray menu to install it.";
 
     void Verify(VelopackAsset asset)
     {

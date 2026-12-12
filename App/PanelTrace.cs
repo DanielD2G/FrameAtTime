@@ -40,7 +40,7 @@ internal sealed class PanelTrace : IDisposable
     internal string? Error => worker.Exception?.GetBaseException().Message;
     internal bool TryRead(out Sample sample) => intervals.TryDequeue(out sample);
 
-    public PanelTrace(Display display,int expectedRefreshes = 0)
+    public PanelTrace(Display display,int expectedRefreshes = 0,bool save=true)
     {
         expected = expectedRefreshes;
         var read = Nvidia.FlipReader(display.Device);
@@ -48,10 +48,10 @@ internal sealed class PanelTrace : IDisposable
         string dir = Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(
             Environment.SpecialFolder.LocalApplicationData),"FrameAtTime","Captures")).FullName;
         FileName = Path.Combine(dir,$"panel-{Guid.NewGuid():N}.csv");
-        worker = Task.Factory.StartNew(() => Track(read), TaskCreationOptions.LongRunning);
+        worker = Task.Factory.StartNew(() => Track(read,save), TaskCreationOptions.LongRunning);
     }
 
-    void Track(Func<PanelFlip> read)
+    void Track(Func<PanelFlip> read,bool save)
     {
         using var timer = new AutoResetEvent(false);
         using var handle = CreateWaitableTimerExW(0,0,2,0x100002);
@@ -59,8 +59,8 @@ internal sealed class PanelTrace : IDisposable
         if (handle.IsInvalid || !SetWaitableTimer(handle,ref due,2,0,0,false))
             throw new Win32Exception(Marshal.GetLastWin32Error());
         timer.SafeWaitHandle = handle;
-        using var csv = new StreamWriter(new FileStream(FileName,FileMode.CreateNew,FileAccess.Write,FileShare.Read));
-        csv.WriteLine("time_s,token,flip_timestamp,refresh_count,interval_ms,expected_refreshes");
+        using var csv = save?new StreamWriter(new FileStream(FileName,FileMode.CreateNew,FileAccess.Write,FileShare.Read)):null;
+        csv?.WriteLine("time_s,token,flip_timestamp,refresh_count,interval_ms,expected_refreshes");
         var clock = Stopwatch.StartNew();
         var previous = read();
         bool first = true;
@@ -85,7 +85,7 @@ internal sealed class PanelTrace : IDisposable
                 intervals.Enqueue(new Sample(0,interval.Value,Fault:off || gap));
                 gap = false;
             }
-            csv.WriteLine(FormattableString.Invariant($"{clock.Elapsed.TotalSeconds:F7},{current.Token},{current.Timestamp},{current.RefreshCount},{interval:F7},{divisor}"));
+            csv?.WriteLine(FormattableString.Invariant($"{clock.Elapsed.TotalSeconds:F7},{current.Token},{current.Timestamp},{current.RefreshCount},{interval:F7},{divisor}"));
             first = false;
             previous = current;
         }

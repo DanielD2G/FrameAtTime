@@ -1,0 +1,198 @@
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Threading.Tasks;
+using System.Windows;
+using Microsoft.Win32;
+
+namespace FrameAtTime;
+
+public partial class MainWindow
+{
+    readonly GameHistory? library;
+    RunSummary? summary;
+    bool saveCsv;
+    long checkpoint;
+    const string TrayHint="Minimize or close to keep running in the system tray.";
+    internal bool Idle => mode==Mode.Idle && child==null && trace==null;
+
+    void ConnectHome()
+    {
+        Home.Add.Click+=(_,_)=>AddGame();
+        Home.GetStarted.Click+=(_,_)=>{ if(Home.Selected==null) AddGame(); else ImportHistory(); };
+        Home.Options.Click+=Menu;
+        Home.OpenMeter.Click+=(_,_)=>OpenMeter();
+        Home.MeasureButton.Click+=(_,_)=>MeasureGame();
+        Home.Enable.Click+=(_,_)=>{ if(Home.Selected is { } game) ConfirmAuto(game.Path,0); };
+        Home.More.Click+=(_,_)=>{
+            if(Home.Selected is not { } game) return;
+            var menu=Popup(Home.More);
+            Item(menu,"NVIDIA profile…",()=>SelectProfile(game.Path,Running(game.Path).FirstOrDefault()));
+            Item(menu,"Import PresentMon CSV…",ImportHistory);
+            if(summary==null || !summary.Path.Equals(game.Path,StringComparison.OrdinalIgnoreCase))
+                Item(menu,"Remove from library…",()=>{
+                    if(MessageBox.Show(this,$"Remove {game.Name} and its session summaries? Saved profiles and CSV files will stay in place.",
+                        "Remove game",MessageBoxButton.OKCancel,MessageBoxImage.Question,MessageBoxResult.Cancel)!=MessageBoxResult.OK) return;
+                    try { library?.Save(game.Path,forget:true); ShowHome(); } catch(Exception ex){ Error(ex); }
+                });
+            menu.IsOpen=true;
+        };
+    }
+
+    void AddGame()
+    {
+        void Register(string path,int id) { Remember(path); ShowHome(path); }
+        var menu=Popup(Home.Add);
+        Item(menu,"Choose game executable…",()=>{
+            var dialog=new OpenFileDialog {Filter="Game executable (*.exe)|*.exe",CheckFileExists=true};
+            if(dialog.ShowDialog(this)==true) Register(dialog.FileName,0);
+        });
+        AddWindows(menu,Register);
+        menu.IsOpen=true;
+    }
+
+    static List<int> Running(string path)
+    {
+        var list=new List<int>();
+        foreach(var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(path)))
+        {
+            using(process)
+            {
+                try
+                {
+                    if(process.Id!=Environment.ProcessId && process.MainWindowHandle!=0 &&
+                        ExecutablePath.ForPid(process.Id).Equals(path,StringComparison.OrdinalIgnoreCase))
+                        list.Add(process.Id);
+                }
+                catch(Exception ex) when(ex is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+            }
+        }
+        return list;
+    }
+
+    void MeasureGame()
+    {
+        if(Home.Selected is not { } game) return;
+        var ids=Running(game.Path);
+        if(ids.Count==0) { Home.Notice.Text="Open the game first, then click Measure."; return; }
+        void Track(int id)
+        {
+            Stop();
+            mode=Mode.Tracking;
+            processId=id;
+            exe=game.Path;
+            Plot.Target=0;
+            Target.Text="—";
+            Target.IsEnabled=ApplyButton.IsEnabled=false;
+            Status.Text="Measuring "+Path.GetFileName(exe);
+            Status.ToolTip=exe;
+            MonitorGame(false);
+            if(trace==null) EndOutput("Measurement unavailable or cancelled");
+        }
+        if(ids.Count==1) { Track(ids[0]); return; }
+        var m=Popup(Home.MeasureButton);
+        foreach(int id in ids) Item(m,$"{game.Name} · {id}",()=>Track(id));
+        m.IsOpen=true;
+    }
+
+    static double GameRefresh(int pid)
+    {
+        try {
+            using var p=Process.GetProcessById(pid);
+            return p.MainWindowHandle==0 ? 0 : Displays.ForWindow(p.MainWindowHandle).Hertz;
+        }
+        catch(Exception) { return 0; }
+    }
+
+    async void ImportHistory()
+    {
+        if(Home.Selected is not { } game || library==null) return;
+        var dialog=new OpenFileDialog {Filter="PresentMon v1 (*.csv)|*.csv",Multiselect=true};
+        if(dialog.ShowDialog(this)!=true) return;
+        try
+        {
+            double hz=Displays.ForWindow(hwnd).Hertz;
+            Home.Notice.Text="Reading frame intervals…";
+            var files=dialog.FileNames;
+            var runs=await Task.Run(()=>files.Select(file=>RunSummary.Import(game.Path,file,hz)).ToArray());
+            foreach(var run in runs) library.Save(game.Path,run);
+            ShowHome(game.Path);
+            Home.Notice.Text=$"Imported {runs.Length} summaries. Estimates use this display at {hz:0.##} Hz.";
+        }
+        catch(Exception ex) { Home.Notice.Text=ex.Message; }
+    }
+
+    void Remember(string path,GameRun? run=null)
+    {
+        try { library?.Save(path,run); }
+        catch(Exception ex) { Home.Notice.Text="History unavailable · "+ex.Message; }
+    }
+    void BeginHistory(string path,string source,double hz)
+    {
+        FinishHistory();
+        if(library==null) return;
+        Remember(path);
+        summary=new RunSummary(path,source,hz);
+        checkpoint=Environment.TickCount64+30000;
+    }
+    void Checkpoint(bool force=false)
+    {
+        if(summary==null || !force && Environment.TickCount64<checkpoint) return;
+        checkpoint=Environment.TickCount64+30000;
+        if(summary.Snapshot() is { } run) Remember(summary.Path,run);
+    }
+    void FinishHistory()
+    {
+        Checkpoint(true);
+        summary=null;
+    }
+    void HomeClick(object sender,RoutedEventArgs e) => ShowHome();
+    internal void ShowHome(string? focus=null)
+    {
+        if(mode==Mode.Clock) { Stop(); Hud.Hide(); mode=Mode.Idle; }
+        if(mode==Mode.Idle) timer.Stop();
+        Meter.Visibility=ReturnHome.Visibility=Visibility.Collapsed;
+        Home.Visibility=Visibility.Visible;
+        ResizeView(true);
+        Home.OpenMeter.Content=mode==Mode.Idle?"Open meter":"Return to session";
+        Home.Notice.Text=updates?.Pending==true ? "Update ready. Choose Exit and update in the tray menu." :
+            mode==Mode.Idle ? TrayHint : "Session active   ·   "+Status.Text;
+        Checkpoint(true);
+        try { Home.LoadGames(library?.Read() ?? new(),library?.Bytes??0,focus??summary?.Path); }
+        catch(Exception ex) { Home.LoadGames(new(),0); Home.Notice.Text="History unavailable · "+ex.Message; }
+    }
+    void OpenMeter()
+    {
+        if(mode==Mode.Idle || mode==Mode.Clock && child==null) Start(Mode.Clock);
+        else ShowMeter();
+    }
+    void ShowMeter()
+    {
+        timer.Start();
+        Home.Visibility=Visibility.Collapsed;
+        Meter.Visibility=ReturnHome.Visibility=Visibility.Visible;
+        ResizeView(false);
+    }
+    double homeWidth=886,homeHeight=602, meterWidth=426,meterHeight=301;
+    void ResizeView(bool home)
+    {
+        if((MinWidth>500)==home) return;
+        if(WindowState==WindowState.Normal)
+        {
+            if(home) (meterWidth,meterHeight)=(Width,Height);
+            else (homeWidth,homeHeight)=(Width,Height);
+        }
+        double x=Left+Width/2,y=Top+Height/2;
+        double nextWidth=home?homeWidth:meterWidth, nextHeight=home?homeHeight:meterHeight;
+        if(WindowState==WindowState.Normal && double.IsFinite(x) && double.IsFinite(y))
+        {
+            Left=Math.Clamp(x-nextWidth/2,SystemParameters.VirtualScreenLeft,
+                SystemParameters.VirtualScreenLeft+Math.Max(0,SystemParameters.VirtualScreenWidth-nextWidth));
+            Top=Math.Clamp(y-nextHeight/2,SystemParameters.VirtualScreenTop,
+                SystemParameters.VirtualScreenTop+Math.Max(0,SystemParameters.VirtualScreenHeight-nextHeight));
+        }
+        MinWidth=home?808:426; MinHeight=home?552:301;
+        Width=nextWidth;
+        Height=nextHeight;
+    }
+}

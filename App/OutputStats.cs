@@ -21,6 +21,7 @@ internal sealed class OutputStats
     public int Misses { get; private set; }
     public int Samples { get; private set; }
     public double? AutoInput { get; private set; }
+    public int Captured { get; private set; }
     public Sample? Read(string line)
     {
         var fields = line.Split(',');
@@ -35,10 +36,12 @@ internal sealed class OutputStats
         uint step = count;
         if (fields.Length >= 11 && (!uint.TryParse(fields[10],out step) || step is <1 or >4)) return null;
         double input = -1;
-        if (fields.Length == 19 && (!uint.TryParse(fields[17],out uint captured) || captured > 8 ||
+        uint captured=1;
+        if (fields.Length == 19 && (!uint.TryParse(fields[17],out captured) || captured > 8 ||
             !double.TryParse(fields[18],CultureInfo.InvariantCulture,out input) || !double.IsFinite(input) ||
             (input < 0 && input != -1))) return null;
         AutoInput = input < 0 ? null : input;
+        Captured = (int)captured;
         if (rate != fps)
         {
             rate = fps;

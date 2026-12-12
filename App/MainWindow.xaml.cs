@@ -16,7 +16,7 @@ namespace FrameAtTime;
 
 public partial class MainWindow : Window
 {
-    internal enum Mode { Clock, Direct3D, Warp, Profile, Replay, Output, Rtx, Waiting }
+    internal enum Mode { Idle, Clock, Direct3D, Warp, Profile, Replay, Output, Rtx, Waiting, Tracking }
     RtxOptions rtx=new();
     internal RtxStats? RtxMeasurements {get; private set;}
     Mode mode;
@@ -41,9 +41,14 @@ public partial class MainWindow : Window
     nint hwnd;
     readonly string probe = Path.Combine(AppContext.BaseDirectory, "FrameAtTime.Probe.exe");
 
-    public MainWindow()
+    public MainWindow() : this(null) { }
+    internal MainWindow(GameHistory? history)
     {
+        RenderOptions.ProcessRenderMode=RenderMode.SoftwareOnly;
         InitializeComponent();
+        library=history;
+        saveCsv=history==null;
+        ConnectHome();
         timer.Tick += Refresh;
         SourceInitialized += (_,_) =>
         {
@@ -52,14 +57,14 @@ public partial class MainWindow : Window
             if (!HasShortcut) Hud.Shortcut.Text = "Shortcut busy";
             HwndSource.FromHwnd(hwnd).AddHook(HandleKey);
         };
-        Loaded += (_,_) => { Start(Mode.Clock); timer.Start(); };
+        Loaded += (_,_) => ShowHome();
         Closed += (_,_) => { timer.Stop(); Stop(); Hud.Close(); if (HasShortcut) Overlay.UnregisterHotKey(hwnd,OverlayId); };
         StateChanged += (_,_) =>
         {
             if (mode == Mode.Clock)
             {
                 if (WindowState == WindowState.Minimized && !Hud.IsVisible) Stop();
-                else if (child == null) Start(Mode.Clock);
+                else if (child == null && IsVisible && Meter.IsVisible) Start(Mode.Clock);
             }
         };
     }
@@ -71,6 +76,7 @@ public partial class MainWindow : Window
     }
     internal void ToggleOverlay()
     {
+        if (mode == Mode.Idle) return;
         if (Hud.IsVisible)
         {
             Hud.Hide();
@@ -180,8 +186,11 @@ public partial class MainWindow : Window
     void Menu(object sender, RoutedEventArgs e)
     {
         var m = Popup(sender);
+        if (Meter.IsVisible) Item(m,"Game library",()=>ShowHome());
         if (mode == Mode.Output) Item(m,"Stop paced output",()=>EndOutput("Output stopped"));
-        Item(m, (Hud.IsVisible ? "Hide overlay" : "Show overlay") + (HasShortcut ? "    Ctrl + Alt + F" : "    shortcut busy"), ToggleOverlay);
+        if (mode==Mode.Tracking) Item(m,"Stop measuring",()=>EndOutput("Measurement stopped"));
+        if(mode!=Mode.Idle) Item(m, (Hud.IsVisible ? "Hide overlay" : "Show overlay") + (HasShortcut ? "    Ctrl + Alt + F" : "    shortcut busy"), ToggleOverlay);
+        Item(m, $"Detailed CSV for new sessions · {(saveCsv?"On":"Off")}",()=>saveCsv=!saveCsv);
         Item(m, "Open captures folder", () =>
         {
             var dir = Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FrameAtTime","Captures"));
@@ -248,7 +257,7 @@ public partial class MainWindow : Window
             });
             if (trace == null)
             {
-                Item(m, "Track live + save CSV (UAC)…", () => MonitorGame(false));
+                Item(m, saveCsv?"Track live + save CSV (UAC)…":"Track live · summary only (UAC)…", () => MonitorGame(false));
                 Item(m, "Benchmark 30 seconds (UAC)…", () => MonitorGame(true));
             }
             else Item(m, "Stop tracking", () => SelectProfile(exe,processId));
@@ -258,6 +267,7 @@ public partial class MainWindow : Window
         Item(m, "How it works", () => MessageBox.Show(this,
             "Local timing measures a CPU clock. The Direct3D test measures calls to Present in our own window. Both support live changes.\n\nChoose a game with the four tiles. Gray means unverified or irregular timing. Green requires sustained intervals within 1.5% of target and 0.25 ms.\n\nApply saves a persistent NVIDIA profile by executable name. Restart the game to pick up changes. Use Restore to undo.\n\nPace window live displays a captured copy. Use windowed mode with in-game V-Sync. Check the game's policy before enabling optional PresentMon monitoring. No anti-cheat compatibility is guaranteed.",
             Title));
+        if (tray != null) Item(m, updates?.Pending==true?"Exit and update":"Exit Frame At Time", Quit);
         m.IsOpen = true;
     }
 
@@ -305,15 +315,17 @@ public partial class MainWindow : Window
         outputSession = session;
         try
         {
-            outputFile = new StreamWriter(new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.Read));
+            if(saveCsv) outputFile = new StreamWriter(new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.Read));
             var lines = outputLines = new ConcurrentQueue<string>();
             outputStats = new OutputStats();
             outputDisplay = display;
             windowWarp=warp!=null;
             Launch(Path.Combine(AppContext.BaseDirectory,"FrameAtTime.Output.exe"),$"{window} {id} {rate}{(auto?" auto":warp?.Args)}",lines.Enqueue,true);
         }
-        catch { Start(Mode.Clock); throw; }
+        catch { EndOutput("Capture unavailable"); throw; }
         mode = Mode.Output;
+        ShowMeter();
+        BeginHistory(path,auto?"Auto":windowWarp?"Warp":"Paced",display.Hertz);
         ApplyButton.IsEnabled = Target.IsEnabled = true;
         fps = rate;
         Target.Text = fps.ToString();
@@ -327,13 +339,14 @@ public partial class MainWindow : Window
         if (auto) ShowAuto(null);
         Status.ToolTip = "Apply changes output only. Δ is the difference between the longest and shortest measured DXGI intervals at this rate.";
         Stats.Text = "Starting window capture…";
-        Stats.ToolTip = file;
+        Stats.ToolTip = saveCsv?file:"Compact history only";
     }
 
     internal void StartRtx(RtxOptions settings,int rate)
     {
         Stop();
         mode=Mode.Rtx;
+        ShowMeter();
         rtx=settings;
         fps=rate;
         ApplyButton.IsEnabled=Target.IsEnabled=true;
@@ -352,8 +365,8 @@ public partial class MainWindow : Window
             string folder=Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(
                 Environment.SpecialFolder.LocalApplicationData),"FrameAtTime","Captures")).FullName;
             string file=Path.Combine(folder,$"rtx-{Guid.NewGuid():N}.csv");
-            outputFile=new StreamWriter(new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.Read));
-            Stats.ToolTip=file;
+            if(saveCsv) outputFile=new StreamWriter(new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.Read));
+            Stats.ToolTip=saveCsv?file:"Detailed CSV disabled";
             var lines=outputLines=new ConcurrentQueue<string>();
             RtxMeasurements=new RtxStats();
             Launch(RtxOptions.PrepareProgram(),rtx.Args(fps),lines.Enqueue,true);
@@ -367,10 +380,16 @@ public partial class MainWindow : Window
         {
             if (RtxMeasurements!=null && !(line.StartsWith("fps,") || line.StartsWith("error,") ||
                 (line.Length>0 && char.IsAsciiDigit(line[0])))) continue;
-            outputFile!.WriteLine(line);
+            outputFile?.WriteLine(line);
             var sample=RtxMeasurements!=null?RtxMeasurements.Read(line):outputStats!.Read(line);
             if (sample.HasValue)
             {
+                if (summary!=null && outputStats!=null)
+                {
+                    bool applied=outputStats.AutoInput.HasValue;
+                    if(applied!=(summary.Mode=="Auto")) BeginHistory(summary.Path,applied?"Auto":"Paced",outputDisplay!.Hertz);
+                    summary?.Add(sample.Value,outputStats.Captured,applied?sample.Value.Fps:0);
+                }
                 if (automatic && outputStats?.AutoInput != null && sample.Value.Fps != fps)
                 {
                     fps = sample.Value.Fps;
@@ -381,16 +400,19 @@ public partial class MainWindow : Window
                 buffer.Enqueue(sample.Value);
             }
         }
-        outputFile!.Flush();
+        outputFile?.Flush();
     }
 
     void EndOutput(string message)
     {
-        Start(Mode.Clock);
+        Stop();
+        mode=Mode.Idle;
+        timer.Stop();
         Status.Text = message;
         Status.ToolTip = message;
         Hud.Hide();
-        if (WindowState == WindowState.Minimized) Stop();
+        ShowHome();
+        Home.Notice.Text=message;
     }
 
     void SyncProfile()
@@ -438,12 +460,13 @@ public partial class MainWindow : Window
             var display = ChooseDisplay();
             if (display == null) return;
             Stop();
-            panel = new PanelTrace(display,fixedDivisor);
+            panel = new PanelTrace(display,fixedDivisor,saveCsv);
+            ShowMeter();
             ResetHud();
             Hud.Reset("NVIDIA · Whole display",Plot.Target,false);
             Hud.Show();
             Status.Text = $"Whole display: {display.Name}";
-            Stats.ToolTip = panel.FileName;
+            Stats.ToolTip = saveCsv?panel.FileName:"Detailed CSV disabled";
             Stats.Text = "Waiting for NVIDIA display flips…";
             Plot.Reset();
             lastSample = Environment.TickCount64;
@@ -501,6 +524,8 @@ public partial class MainWindow : Window
             if (!keepPanel) Stop();
             ApplyButton.IsEnabled = Target.IsEnabled = true;
             mode = Mode.Profile;
+            ShowMeter();
+            Remember(file);
             exe = file;
             processId = id;
             profile = p.Name;
@@ -544,7 +569,7 @@ public partial class MainWindow : Window
             Mode.Warp => "Late warp · Present",
             _ => Path.GetFileName(exe) + " · Displayed"
         };
-        Hud.Reset(label,Plot.Target,mode == Mode.Profile);
+        Hud.Reset(label,Plot.Target,mode is Mode.Profile or Mode.Tracking);
         if (mode == Mode.Profile) Hud.Clear("Select live tracking");
     }
     void Label()
@@ -561,6 +586,7 @@ public partial class MainWindow : Window
         Stop();
         ApplyButton.IsEnabled = Target.IsEnabled = true;
         mode = next;
+        ShowMeter();
         Target.Text = fps.ToString();
         Plot.Target = fps;
         Plot.Reset();
@@ -581,6 +607,7 @@ public partial class MainWindow : Window
         var playback = new Replay(path);
         Stop();
         mode = Mode.Replay;
+        ShowMeter();
         replay = playback;
         ApplyButton.IsEnabled = Target.IsEnabled = false;
         Target.Text = reference > 0 ? reference.ToString() : "—";
@@ -603,13 +630,15 @@ public partial class MainWindow : Window
             Stop();
             recording = benchmark;
             parser = new PresentCsv(processId);
-            trace = new LiveTrace(processId,benchmark);
+            trace = new LiveTrace(processId,benchmark,saveCsv);
+            BeginHistory(exe,benchmark?"Benchmark":"Measured",GameRefresh(processId));
+            ShowMeter();
             ResetHud();
             Hud.Clear(benchmark ? "Return to the game · 5 s" : "Waiting for display data");
             Hud.Show();
             Plot.Reset("Waiting for PresentMon…");
-            Stats.Text = benchmark ? "Benchmark  ·  30 s after a 5 s delay" : "Tracking  ·  CSV recording";
-            Stats.ToolTip = trace.PathName;
+            Stats.Text = benchmark ? "Benchmark  ·  30 s after a 5 s delay" : saveCsv?"Tracking  ·  CSV recording":"Tracking  ·  Summary only";
+            Stats.ToolTip = trace.Saving?trace.PathName:"Compact history only";
             lastSample = Environment.TickCount64;
         }
         catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
@@ -624,12 +653,15 @@ public partial class MainWindow : Window
     void FinishTrace()
     {
         string path = trace!.PathName;
+        bool savedCsv = trace.Saving;
+        FinishHistory();
         trace.Dispose();
         trace = null;
         if (!recording)
         {
-            Stats.Text = Hud.Frames > 0 ? "Tracking stopped  ·  CSV saved" : "No data  ·  Check ETW permissions";
+            Stats.Text = Hud.Frames > 0 ? savedCsv?"Tracking stopped  ·  CSV saved":"Tracking stopped" : "No data  ·  Check ETW permissions";
             if (Hud.Frames == 0) Hud.Clear("No display data");
+            if(mode==Mode.Tracking) EndOutput(Stats.Text);
             return;
         }
         try
@@ -699,10 +731,11 @@ public partial class MainWindow : Window
             try
             {
                 using var log = outputFile;
-                if (log != null) DrainOutput();
+                if (outputLines != null) DrainOutput();
             }
             catch (IOException) { Stats.Text = "Incomplete output CSV"; }
             outputFile = null;
+            FinishHistory();
             outputSession?.Dispose();
             outputSession = null;
             outputDisplay = null;
@@ -714,6 +747,7 @@ public partial class MainWindow : Window
     }
     void Refresh(object? sender,EventArgs e)
     {
+        Checkpoint();
         if (mode == Mode.Waiting) { FindAutoWindow(); return; }
         if (child == null && trace == null && replay == null && panel == null) return;
         if(mode==Mode.Rtx)
@@ -775,7 +809,11 @@ public partial class MainWindow : Window
                 trace.Read(line =>
                 {
                     if (parser!.ReadFrame(line) is { } frame)
-                        buffer.Enqueue(new Sample(0,frame.Presented,frame.Displayed,frame.Dropped));
+                    {
+                        var measured=new Sample(0,frame.Presented,frame.Displayed,frame.Dropped);
+                        summary?.Add(measured);
+                        buffer.Enqueue(measured);
+                    }
                 });
             }
             catch (IOException) { if (!finished) return; }
@@ -791,7 +829,7 @@ public partial class MainWindow : Window
         bool changed = false;
         while (buffer.TryDequeue(out var sample))
         {
-            if (mode is not (Mode.Profile or Mode.Replay) && sample.Fps != fps) continue;
+            if (mode is not (Mode.Profile or Mode.Tracking or Mode.Replay) && sample.Fps != fps) continue;
             if (!double.IsFinite(sample.Ms) || sample.Ms <= 0) continue;
             Hud.Add(sample);
             if (sample.Fault || sample.Dropped == true) Plot.Fault();

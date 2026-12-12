@@ -70,7 +70,7 @@ static class UiTest
     static extern bool PostMessageW(nint hwnd, int message, nint wParam, nint lParam);
     [DllImport("user32.dll")]
     static extern bool IsWindowVisible(nint hwnd);
-    public static int Run(int externalPid=0,string? replay=null,bool output=false,RtxOptions? rtx=null,bool warp=false,int finalRate=30,bool auto=false)
+    public static int Run(int externalPid=0,string? replay=null,bool output=false,RtxOptions? rtx=null,bool warp=false,int finalRate=30,bool auto=false,bool home=false)
     {
         int result = 1;
         var thread = new Thread(() =>
@@ -78,7 +78,9 @@ static class UiTest
             var app = new App();
             app.InitializeComponent();
 
-            var win = new MainWindow { ShowActivated = false };
+            var history=home ? new GameHistory(GameHistory.DefaultPath) :
+                auto ? new GameHistory(Path.Combine(AppContext.BaseDirectory,"test-history.json")) : null;
+            var win = new MainWindow(history) { ShowActivated = false };
             win.Loaded += async (_,_) =>
             {
                 try
@@ -100,13 +102,44 @@ static class UiTest
                         image.Save(output);
                     }
                     void Click(Button b) => b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    if(home)
+                    {
+                        win.CreateTray();
+                        await Task.Delay(400);
+                        Assert(win.Idle && win.Home.IsVisible && !win.Meter.IsVisible);
+                        Capture("home");
+                        win.WindowState=WindowState.Minimized;
+                        await Task.Delay(220);
+                        Assert(!win.IsVisible && win.Idle);
+                        win.Restore(true);
+                        await Task.Delay(200);
+                        Click(win.Home.OpenMeter);
+                        await Task.Delay(1100);
+                        Assert(win.Plot.Mean>0 && win.Meter.IsVisible);
+                        Assert(Math.Abs(win.ActualWidth-426)<2 && Math.Abs(win.ActualHeight-301)<2);
+                        Capture("meter-home");
+                        Click(win.ReturnHome);
+                        Assert(win.Idle && win.Home.IsVisible);
+                        win.Close();
+                        await Task.Delay(180);
+                        Assert(!win.IsVisible);
+                        win.Restore(true);
+                        Assert(win.Home.IsVisible);
+                        win.Home.LoadGames(new(),0);
+                        await Task.Delay(120);
+                        Capture("home-empty");
+                        Console.WriteLine("Home, idle clock, meter navigation, tray close and restore passed.");
+                        result=0;
+                        return;
+                    }
                     if (auto)
                     {
+                        win.CreateTray();
                         string path = Path.Combine(AppContext.BaseDirectory,"FrameAtTime.Probe.exe");
                         win.ArmAuto(path);
                         Assert(!win.ApplyButton.IsEnabled && win.AutoLabel.Text=="Cancel");
                         Click(win.AutoButton);
-                        Assert(win.ApplyButton.IsEnabled && win.AutoLabel.Text=="Auto FPS");
+                        Assert(win.Idle && win.Home.IsVisible && win.AutoLabel.Text=="Auto FPS");
                         win.ArmAuto(path);
                         await Task.Delay(300);
                         Capture("auto-wait");
@@ -127,8 +160,11 @@ static class UiTest
                                 }
                             }
                             await Watch(2);
+                            win.ToTray();
                             source.StandardInput.WriteLine(45);
                             await Watch(6);
+                            Assert(!win.IsVisible);
+                            win.Restore(false);
                             Capture("auto-low");
                             Capture("auto-low-overlay",win.Hud);
                             Assert(win.Plot.Target==40 && win.Plot.Mean is >24 and <26);
@@ -153,6 +189,11 @@ static class UiTest
                         }
                         await Task.Delay(800);
                         Assert(!win.Hud.IsVisible && win.AutoLabel.Text=="Auto FPS");
+                        var runs=history!.Read().Single().Runs;
+                        Assert(runs.Any(r=>r.Decisions.Contains(40)) && runs.Any(r=>r.Mode=="Paced"));
+                        win.Home.Runs.SelectedIndex=runs.FindIndex(r=>r.Decisions.Contains(40));
+                        await Task.Delay(200);
+                        Capture("auto-library");
                         result=0;
                         return;
                     }
@@ -252,6 +293,8 @@ static class UiTest
                         result = 0;
                         return;
                     }
+                    Assert(win.Home.IsVisible && win.Idle);
+                    Click(win.Home.OpenMeter);
                     await Task.Delay(2000);
                     Assert(win.Plot.Mean is > 7 and < 10);
                     Capture("clock");
@@ -324,7 +367,7 @@ static class UiTest
                     result = 0;
                 }
                 catch (Exception ex) { Console.Error.WriteLine(ex); }
-                finally { win.Close(); }
+                finally { win.Quit(); }
             };
             app.Run(win);
         });

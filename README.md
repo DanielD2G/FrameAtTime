@@ -24,6 +24,18 @@ Two runs can average 60 FPS and feel different. At 60 FPS, each frame should las
 
 These graphs replay two Assetto Corsa runs on a 120 Hz display. The steadier run also had a longer median delay from Present to display, **64.42 ms** versus **0.81 ms**. Several settings changed between runs. See the [test setup and data](docs/mediciones.md#resultado-a-60-fps) before choosing a preset.
 
+## Game library and system tray
+
+![Frame At Time home with five Assetto Corsa sessions](docs/home.png)
+
+The app opens on your game library. Use **+** to register an executable, then **Measure** to track a running game with PresentMon or **Use Auto** to pace its window. Windows may request permission for tracking. Adding a game alone starts no capture.
+
+Select a session to see its FPS trend, average displayed FPS and 99th percentile frame time. **Auto applied** shows the actual final target and up to eight recent decisions. **Auto estimate** replays up to 120 seconds of source rates through the same controller. Existing caps, missing capture feedback and a different display can change the result. Use **••• → Import PresentMon CSV** to add an older v1 capture that matches the executable name. Imports use the current monitor refresh rate.
+
+**Minimize** and **X** keep active sessions running in the system tray. Click the tray icon to restore the window. Right-click to stop a session or **Exit Frame At Time** and apply a pending update. Launching the app again brings back the library. Use `--new-window` for an independent session.
+
+Local history is limited to **512 KiB**, 64 games and 12 sessions per game. Only compact summaries and up to 64 graph points per session are kept in `%LOCALAPPDATA%\FrameAtTime\history.json`. Full CSV exports are off by default. **Menu → Detailed CSV for new sessions** enables separate files until you turn it off or exit. Explicit benchmarks always save a CSV. Exports are outside the history cap.
+
 ## Choose a mode
 
 | Goal | Control | What changes |
@@ -31,14 +43,14 @@ These graphs replay two Assetto Corsa runs on a 120 Hz display. The steadier run
 | Try it without a game | **Menu → Direct3D 11 test** | Runs a local moving scene. Change the target while it runs. |
 | Adjust automatically | **Auto FPS** | Paces a visible copy of a selected window. The game keeps rendering independently. |
 | Set a persistent game limit | **Four squares → select game → Apply** | Saves an NVIDIA driver profile. Restart the game to pick up the setting. |
-| Inspect frame delivery | **Track live + save CSV** or **Replay CSV** | Records a selected process with PresentMon or replays a capture. |
+| Inspect frame delivery | **Measure** or **Replay CSV** | Measures a selected process with PresentMon or replays a capture. |
 | Pace a game you develop | [C++ integration](#engine-integration) | Controls the render loop directly before Present. |
 
 ## Install on Windows
 
 Download and run **[FrameAtTime-Setup.exe](https://github.com/DanielD2G/FrameAtTime/releases/latest/download/FrameAtTime-Setup.exe)**. Setup checks for the [.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/en-us/download/dotnet/8.0). The installer is unsigned. Windows may display a publisher warning. [Releases](https://github.com/DanielD2G/FrameAtTime/releases) include SHA-256 checksums.
 
-**Automatic updates** start with the installer. If you use the original 0.1.0 ZIP, close it and run Setup once. Your profiles and captures stay in place. The installed app checks the latest stable GitHub release at launch and every four hours while running normally. It verifies the update package and applies it after the last window closes. Use **Menu → Check for updates** to check manually. Preview versions are skipped. The JSON and NUPKG assets are for the updater.
+**Automatic updates** start with the installer. If you use the original 0.1.0 ZIP, close it and run Setup once. Your profiles and captures stay in place. The installed app checks the latest stable GitHub release at launch and every four hours while running normally. It verifies the update package and applies it when you exit from the tray. Use **Menu → Check for updates** to check manually. Preview versions are skipped. The JSON and NUPKG assets are for the updater.
 
 The [portable ZIP](https://github.com/DanielD2G/FrameAtTime/releases/latest/download/FrameAtTime-win-x64.zip) uses manual updates. Extract the entire archive and run `FrameAtTime.exe`.
 
@@ -55,7 +67,7 @@ cd FrameAtTime
 .\out\FrameAtTime.exe
 ```
 
-The build runs the deterministic tests. Keep the files in `out` together. A second PC needs the .NET 8 Desktop Runtime x64. The app starts in **Local timing test**, which measures the CPU clock. Open **Direct3D 11 test** to see the graph respond to a change from 120 to 60 FPS.
+The build runs the deterministic tests. Keep the files in `out` together. A second PC needs the .NET 8 Desktop Runtime x64. Select **Open meter** to try the local CPU clock. Open **Direct3D 11 test** to see the graph respond to a change from 120 to 60 FPS.
 
 <p align="center">
   <img src="docs/overlay-change.png" alt="Overlay showing a change from 120 to 60 FPS, with the transition marked in yellow">
@@ -106,11 +118,11 @@ For adaptive rendering, [AutoPacer.hpp](Native/AutoPacer.hpp) uses work time mea
 To publish, tag a tested commit on `main` and push that tag. Replace the example version with a new one.
 
 ```powershell
-git tag v0.3.0
-git push origin v0.3.0
+git tag v0.4.0
+git push origin v0.4.0
 ```
 
-Tags like `v0.3.0-rc.1` create prereleases. The workflow also accepts `-alpha.1` and `-beta.1`. Only a tag push publishes the installer, portable ZIP, checksums, update manifest and full package. Keep the manifest and package together in the release so installed clients can update.
+Tags like `v0.4.0-rc.1` create prereleases. The workflow also accepts `-alpha.1` and `-beta.1`. Only a tag push publishes the installer, portable ZIP, checksums, update manifest and full package. Keep the manifest and package together in the release so installed clients can update.
 
 ## Testing and license
 

@@ -66,6 +66,8 @@ public partial class MainWindow
     {
         Stop();
         mode = Mode.Waiting;
+        ShowMeter();
+        Remember(path);
         exe = Path.GetFullPath(path);
         candidate = default;
         nextLookup = 0;

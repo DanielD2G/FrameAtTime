@@ -98,5 +98,5 @@ jobs:
           gh release create "$tag" FrameAtTime-Setup.exe FrameAtTime-Setup.exe.sha256 \
             releases.win.json "$package" FrameAtTime-win-x64.zip FrameAtTime-win-x64.zip.sha256 \
             --repo "$GITHUB_REPOSITORY" --verify-tag --title "Frame At Time $tag" \
-            --notes "**[Download FrameAtTime-Setup.exe](https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/FrameAtTime-Setup.exe)** for Windows x64. Install once for automatic stable updates on exit. The portable ZIP requires .NET 8 Desktop Runtime x64 and manual updates. The JSON and NUPKG files are for the updater. [Setup and usage](https://github.com/$GITHUB_REPOSITORY/blob/$tag/README.md) · [Español](https://github.com/$GITHUB_REPOSITORY/blob/$tag/README.es.md)" \
+            --notes "**[Download FrameAtTime-Setup.exe](https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/FrameAtTime-Setup.exe)** for Windows x64. Open your game library to review FPS history and Auto decisions. Closing the window keeps the app in the tray. Exit from the tray to apply updates. The portable ZIP requires .NET 8 Desktop Runtime x64 and manual updates. [Setup and usage](https://github.com/$GITHUB_REPOSITORY/blob/$tag/README.md) · [Español](https://github.com/$GITHUB_REPOSITORY/blob/$tag/README.es.md)" \
             --generate-notes "${flags[@]}"

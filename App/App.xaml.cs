@@ -34,7 +34,9 @@ public partial class App : Application
         }
         if (MainWindow == null)
         {
-            var window = new MainWindow();
+            var window = new MainWindow(new GameHistory(GameHistory.DefaultPath));
+            if(!window.InitializeDesktop(e.Args.Contains("--new-window"))) { Shutdown(); return; }
+            SessionEnding+=(_,_)=>window.AllowShutdown();
             window.Show();
             window.StartUpdates();
         }

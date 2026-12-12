@@ -7,6 +7,7 @@ call "%vs%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
 if not exist out mkdir out
 cl /nologo /EHsc /std:c++20 /permissive- /O2 /W4 /WX /MT /Fo:out\Cadence.obj /Fe:out\Cadence.exe Tests\Cadence.cpp || exit /b 1
 out\Cadence.exe || exit /b 1
+cl /nologo /EHsc /std:c++20 /permissive- /O2 /W4 /WX /MT /LD /Fo:out\Advice.obj /Fe:out\FrameAtTime.Advice.dll Native\Advice.cpp /link /IMPLIB:out\Advice.lib || exit /b 1
 if exist out\streamline\include\sl.h (
   call build-rtx.cmd || exit /b 1
 )
@@ -19,6 +20,7 @@ dotnet build Tests -c Release -o out\tests --nologo || exit /b 1
 dotnet publish App -c Release -o out --no-self-contained --nologo || exit /b 1
 copy /y out\FrameAtTime.Probe.exe out\tests\ >nul || exit /b 1
 copy /y out\FrameAtTime.Output.exe out\tests\ >nul || exit /b 1
+copy /y out\FrameAtTime.Advice.dll out\tests\ >nul || exit /b 1
 if exist out\RTX\FrameAtTime.RTX.exe (
     if not exist out\tests\RTX mkdir out\tests\RTX
     copy /y out\RTX\*.dll out\tests\RTX\ >nul || exit /b 1

@@ -13,7 +13,7 @@ if ($actual -cne $Version) { throw "Expected version $Version, built $actual" }
 # third-party RTX runtime DLLs, raw user traces or local build intermediates.
 $files = [ordered]@{}
 foreach ($name in @(
-    'FrameAtTime.exe', 'FrameAtTime.dll', 'Velopack.dll', 'FrameAtTime.runtimeconfig.json',
+    'FrameAtTime.exe', 'FrameAtTime.dll', 'FrameAtTime.Advice.dll', 'Velopack.dll', 'FrameAtTime.runtimeconfig.json',
     'FrameAtTime.deps.json', 'FrameAtTime.Probe.exe', 'FrameAtTime.Output.exe',
     'RTX/FrameAtTime.RTX.exe', 'PresentMon-2.3.0-x64.exe'
 )) {
