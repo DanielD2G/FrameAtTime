@@ -7,7 +7,7 @@ call "%vs%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
 if not exist out mkdir out
 cl /nologo /EHsc /std:c++20 /permissive- /O2 /W4 /WX /MT /Fo:out\Cadence.obj /Fe:out\Cadence.exe Tests\Cadence.cpp || exit /b 1
 out\Cadence.exe || exit /b 1
-cl /nologo /EHsc /std:c++20 /permissive- /O2 /W4 /WX /MT /Fo:out\Probe.obj /Fe:out\FrameAtTime.Probe.exe Native\Probe.cpp user32.lib d3d11.lib dxgi.lib || exit /b 1
+cl /nologo /utf-8 /EHsc /std:c++20 /permissive- /O2 /W4 /WX /MT /Fo:out\Probe.obj /Fe:out\FrameAtTime.Probe.exe Native\Probe.cpp user32.lib d3d11.lib dxgi.lib || exit /b 1
 dotnet build Tests -c Release -o out\tests --nologo || exit /b 1
 
 

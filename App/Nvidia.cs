@@ -55,6 +55,23 @@ internal sealed unsafe class Nvidia : IDisposable
         Check(((delegate* unmanaged<int>)Api(0x0150e828))());
         return true;
     });
+    [StructLayout(LayoutKind.Sequential, Size = 24)]
+    struct VrrInfo { public uint Version, Flags; }
+    internal static VrrState? ReadVrr(string device)
+    {
+        try
+        {
+            _ = Initialized.Value;
+            uint id;
+            fixed (byte* input = Encoding.ASCII.GetBytes(device + "\0"))
+                if (((delegate* unmanaged<byte*, uint*, int>)Api(0xae457190))(input, &id) != 0) return null;
+            var info = new VrrInfo { Version = V<VrrInfo>() };
+            return ((delegate* unmanaged<uint, VrrInfo*, int>)Api(0xdf8fda57))(id, &info) == 0
+                ? new VrrState(info.Flags) : null;
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException
+            or NotSupportedException or InvalidOperationException) { return null; }
+    }
     nint session, handle;
     readonly string exe;
     public string Name { get; private set; }
@@ -65,10 +82,11 @@ internal sealed unsafe class Nvidia : IDisposable
     public bool Exists => handle != 0;
     public Nvidia(string filename)
     {
-        if (Path.GetFileName(filename) != filename || !filename.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
-            || filename.Length > 255 || filename.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        string leaf = Path.GetFileName(filename);
+        if ((leaf != filename && !Path.IsPathFullyQualified(filename)) || !leaf.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+            || leaf.Length > 255 || filename.Length >= 2048 || leaf.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
             throw new ArgumentException("Select an executable name.");
-        exe = filename.ToLowerInvariant();
+        exe = leaf.ToLowerInvariant();
         Name = "Frame At Time - " + exe;
         _ = Initialized.Value;
         nint s;
@@ -80,7 +98,8 @@ internal sealed unsafe class Nvidia : IDisposable
             var app = new ApplicationInfo { Version = V<ApplicationInfo>() };
             nint p;
             int code;
-            fixed (char* file = exe)
+            // The same basename can belong to several NVIDIA profiles.
+            fixed (char* file = filename.ToLowerInvariant())
                 code = ((delegate* unmanaged<nint, char*, nint*, ApplicationInfo*, int>)Api(0xeee566b2))(session, file, &p, &app);
             if (code == NoApplication) return;
             Check(code);

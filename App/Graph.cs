@@ -10,17 +10,27 @@ public sealed class Graph : FrameworkElement
     static readonly Pen GridLine = new(new SolidColorBrush(Color.FromRgb(72,72,72)),1);
     static readonly Pen Trace = new(new SolidColorBrush(Color.FromRgb(0,201,153)),2);
     readonly Queue<double> samples = new();
+    int afterChange = -1;
     public int Target = 120;
-    public double? Mean => samples.Count == 0 ? null : samples.TakeLast(120).Average();
+    public double? Mean => samples.Count == 0 || afterChange == 0 ? null :
+        samples.TakeLast(afterChange < 0 ? 120 : Math.Min(afterChange,120)).Average();
+    public void MarkChange(int target)
+    {
+        if (Target == target) return;
+        Target = target;
+        afterChange = samples.Count == 0 ? -1 : 0;
+    }
     public string Hint = "";
     public void Add(double ms)
     {
         samples.Enqueue(ms);
+        if (afterChange >= 0 && ++afterChange >= 180) afterChange = -1;
         if (samples.Count > 180) samples.Dequeue();
     }
     public void Reset(string hint = "")
     {
         samples.Clear();
+        afterChange = -1;
         Hint = hint;
         ToolTip = null;
         InvalidateVisual();
@@ -39,6 +49,12 @@ public sealed class Graph : FrameworkElement
             for (double y=.5; y<h; y+=46) dc.DrawLine(GridLine, new(0,y), new(w,y));
             var center = Target > 0 ? 1000d/Target : Mean!.Value;
             var span = Math.Max(2, center * .5);
+            if (afterChange >= 0)
+            {
+                span = Math.Max(span, samples.Max(ms => Math.Abs(ms-center))*1.15);
+                double edge = w - (afterChange-.5)*w/179;
+                dc.DrawLine(new Pen(Brushes.Goldenrod,1.5),new(edge,0),new(edge,h));
+            }
             var line = new StreamGeometry();
             var fill = new StreamGeometry();
             var step = w/179;

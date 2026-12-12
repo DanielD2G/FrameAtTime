@@ -30,4 +30,33 @@ La lectura del perfil confirmó 60 incluso cuando la prueba seguía a 120. Tras 
 
 ## Alcance de la validación
 
-Se probaron los estados internos protegido, desconocido y autorizado con datos de prueba. No se ejecutaron juegos protegidos. Se probó el lector de CSV de PresentMon con entradas controladas. La captura externa no se pudo verificar en esta sesión de Windows. Se validaron el cambio de objetivo, el rechazo de 0 en la prueba, el alfiler y la transición al perfil externo mediante WPF. [Captura del modo externo](profile.png).
+Se probaron los estados internos protegido, desconocido y autorizado con datos de prueba. No se ejecutaron juegos protegidos. Se probó el lector de CSV de PresentMon con entradas controladas. Se validaron el cambio de objetivo, el rechazo de 0 en la prueba, el alfiler y la transición al perfil externo mediante WPF. [Captura del modo externo](profile.png).
+
+## Assetto Corsa en la RTX 5080 y LG TV de 120 Hz
+
+Benchmark local del juego con los componentes instalados en la máquina. Se activó el benchmark integrado en una pantalla en lugar de OpenVR. El límite del juego y su V-Sync estaban desactivados. Cada ejecución tuvo el límite NVIDIA aplicado antes de arrancar. Se restauraron los archivos de configuración con verificación de hash y se comprobó que el perfil volvió a su estado inicial.
+
+Se usó Intel PresentMon 2.3.0 x64 en formato v1. Se analizaron los segundos 15 a 70 de cada captura de 75 s para excluir el arranque. El p99 de la tabla mide el error absoluto del intervalo mostrado respecto del objetivo. Los descartes corresponden a los eventos marcados con Dropped. Los tiempos de visualización estimados por PresentMon no miden el tiempo físico de respuesta del panel ni la latencia de entrada.
+
+| Límite | Presentación observada | VRR según NVAPI | FPS Present | FPS mostrados | Descartes | Error p99 |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| 117 | Composed Flip en ventana | Sin confirmar | 116,91 | 64,93 | 2860 / 6430 | 24,82 ms |
+| 117 | Hardware Composed Independent Flip | Activo | 116,10 | 116,11 | 0 / 6386 | 6,88 ms |
+| 60 | Composed Flip con pantalla completa solicitada | Sin confirmar | 59,97 | 44,93 | 827 / 3298 | 25,01 ms |
+| 60 | Hardware Composed Independent Flip | Activo | 59,99 | 59,99 | 0 / 3299 | 3,82 ms |
+
+En la mejor pasada a 60 FPS todavía hubo 821 intervalos mostrados con errores mayores a 1 ms. La coincidencia entre VRR y menor cantidad de descartes no aísla la causa. Cambiaron también el modo de presentación y las condiciones de la sesión. Una prueba preliminar detectó que el nombre corto acs.exe llevaba al perfil ACS. Se corrigió la selección para consultar por ruta completa y se repitieron las pruebas con el perfil Assetto Corsa.
+
+[Datos por tramo](assetto.csv). Para reproducir el cálculo sobre los archivos de captura usá el límite y el nombre de la fila correspondiente.
+
+```powershell
+.\Tests\Analyze.ps1 -Csv .\repeat-60.csv -Target 60 -From 15 -Until 70
+```
+
+### Overlay y latencia
+
+Las cuatro capturas de juego anteriores son anteriores a la incorporación del overlay. El intento adicional de registrar Assetto Corsa en vivo con el auxiliar de Frame At Time no recibió confirmación UAC antes de expirar. No hay una medición del impacto del overlay en ese juego. Se verificaron su visibilidad en WPF, el registro del atajo, el controlador del mensaje de Windows, la actualización con la prueba local y la reproducción del CSV de Assetto Corsa mientras la ventana se ocultaba y reaparecía. No se simuló la pulsación física del teclado.
+
+![Reproducción de tiempos del juego](overlay-replay.png)
+
+En la prueba de reproyección propia se registraron 181 actualizaciones de orientación en 3 s a 60 FPS con un máximo de 0,021406 radianes. Es una medición de la corrección enviada al shader. No se ha medido una reducción de latencia de entrada ni se integró NVIDIA Reflex 2.

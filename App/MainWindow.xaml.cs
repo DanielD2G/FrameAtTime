@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Win32;
@@ -15,10 +16,10 @@ namespace FrameAtTime;
 
 public partial class MainWindow : Window
 {
-    internal enum Mode { Clock, Direct3D, Profile }
+    internal enum Mode { Clock, Direct3D, Warp, Profile, Replay }
     Mode mode;
     Process? child;
-    ConcurrentQueue<(int fps,double ms)> buffer = new();
+    ConcurrentQueue<Sample> buffer = new();
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     int fps = 120;
     string exe = "", profile = "";
@@ -26,22 +27,60 @@ public partial class MainWindow : Window
     int processId;
     bool managed;
     long lastSample;
+    bool recording;
+    internal readonly Overlay Hud = new();
+    LiveTrace? trace;
+    Replay? replay;
+    PresentCsv? parser;
+    internal bool HasShortcut { get; private set; }
+    const int OverlayId = 0x4641;
+    nint hwnd;
     readonly string probe = Path.Combine(AppContext.BaseDirectory, "FrameAtTime.Probe.exe");
 
     public MainWindow()
     {
         InitializeComponent();
         timer.Tick += Refresh;
+        SourceInitialized += (_,_) =>
+        {
+            hwnd = new WindowInteropHelper(this).Handle;
+            HasShortcut = Overlay.RegisterHotKey(hwnd, OverlayId, 0x4003, 0x46);
+            if (!HasShortcut) Hud.Shortcut.Text = "Shortcut busy";
+            HwndSource.FromHwnd(hwnd).AddHook(HandleKey);
+        };
         Loaded += (_,_) => { Start(Mode.Clock); timer.Start(); };
-        Closed += (_,_) => { timer.Stop(); Stop(); };
+        Closed += (_,_) => { timer.Stop(); Stop(); Hud.Close(); if (HasShortcut) Overlay.UnregisterHotKey(hwnd,OverlayId); };
         StateChanged += (_,_) =>
         {
             if (mode == Mode.Clock)
             {
-                if (WindowState == WindowState.Minimized) Stop();
+                if (WindowState == WindowState.Minimized && !Hud.IsVisible) Stop();
                 else if (child == null) Start(Mode.Clock);
             }
         };
+    }
+
+    nint HandleKey(nint window,int message,nint wParam,nint lParam,ref bool handled)
+    {
+        if (message == 0x0312 && wParam == OverlayId) { handled = true; ToggleOverlay(); }
+        return 0;
+    }
+    internal void ToggleOverlay()
+    {
+        if (Hud.IsVisible)
+        {
+            Hud.Hide();
+            if (mode == Mode.Clock && WindowState == WindowState.Minimized) Stop();
+            return;
+        }
+        if (mode == Mode.Profile && processId != 0 && trace == null && Hud.Frames == 0)
+        {
+            MonitorGame(false);
+            return;
+        }
+        if (mode == Mode.Clock && child == null) Start(Mode.Clock);
+        Hud.Show();
+        if (mode != Mode.Profile || trace != null) Hud.UpdateStats();
     }
 
     void Minimize(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
@@ -84,12 +123,13 @@ public partial class MainWindow : Window
             catch (Exception ex) { Error(ex); }
             return;
         }
-        fps = Plot.Target = n;
+        fps = n;
+        Plot.MarkChange(n);
+        Hud.ChangeRate(n);
         if (child == null || child.HasExited) { Start(mode); return; }
         try
         {
             child.StandardInput.WriteLine(fps);
-            Plot.Reset();
             Label();
         }
         catch (IOException) { Start(mode); }
@@ -107,14 +147,39 @@ public partial class MainWindow : Window
     void Menu(object sender, RoutedEventArgs e)
     {
         var m = Popup(sender);
+        Item(m, (Hud.IsVisible ? "Hide overlay" : "Show overlay") + (HasShortcut ? "    Ctrl + Alt + F" : "    shortcut busy"), ToggleOverlay);
+        Item(m, "Open captures folder", () =>
+        {
+            var dir = Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FrameAtTime","Captures"));
+            Process.Start(new ProcessStartInfo(dir.FullName) { UseShellExecute=true });
+        });
+        Item(m, "G-SYNC / VRR…", () =>
+        {
+            var settings = new SyncWindow { Owner = this };
+            if (settings.ShowDialog() == true && settings.Selection is int rate)
+                Target.Text = rate.ToString();
+        });
+        Item(m, "Replay PresentMon CSV…", () =>
+        {
+            var dialog = new OpenFileDialog { Filter = "PresentMon v1 (*.csv)|*.csv" };
+            if (dialog.ShowDialog(this) == true)
+                try { ReplayFile(dialog.FileName); } catch (Exception ex) { Error(ex); }
+        });
         Item(m, "Local timing test", () => Start(Mode.Clock));
         Item(m, "Direct3D 11 test", () => Start(Mode.Direct3D));
+        Item(m, "Late warp experiment", () => Start(Mode.Warp));
         Item(m, "Open game executable…", Browse);
         if (mode == Mode.Profile && managed)
             Item(m, "Restore previous NVIDIA limit", () => { Target.Text = "0"; Apply(sender,e); });
         if (mode == Mode.Profile && processId > 0)
-            Item(m, child == null ? "Measure with PresentMon" : "Stop measuring",
-                () => { if (child == null) MonitorGame(); else SelectProfile(exe,processId); });
+        {
+            if (trace == null)
+            {
+                Item(m, "Track live + save CSV (UAC)…", () => MonitorGame(false));
+                Item(m, "Benchmark 30 seconds (UAC)…", () => MonitorGame(true));
+            }
+            else Item(m, "Stop tracking", () => SelectProfile(exe,processId));
+        }
         m.Items.Add(new Separator());
         Item(m, "How it works", () => MessageBox.Show(this,
             "Local timing measures a CPU clock. The Direct3D test measures calls to Present in our own window. Both support live changes.\n\nChoose a game with the four tiles. Apply saves a persistent NVIDIA profile by executable name. Restart the game to pick up changes. Use Restore to undo.\n\nExternal games always use the driver. Check the game's policy before enabling optional PresentMon monitoring. No anti-cheat compatibility is guaranteed.",
@@ -129,7 +194,7 @@ public partial class MainWindow : Window
         try
         {
             foreach (var file in Profiles.SavedGames())
-                Item(m, "Saved  ·  " + file, () => SelectProfile(file,0));
+                Item(m, "Saved  ·  " + Path.GetFileName(file), () => SelectProfile(file,0));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Error(ex); }
         m.Items.Add(new Separator());
@@ -148,13 +213,17 @@ public partial class MainWindow : Window
             }
         }
         foreach (var entry in available.OrderBy(v=>v.file))
-            Item(m, $"{entry.file}   ·   {entry.id}", () => SelectProfile(entry.file,entry.id));
+            Item(m, $"{entry.file}   ·   {entry.id}", () =>
+            {
+                try { SelectProfile(ExecutablePath.ForPid(entry.id), entry.id); }
+                catch (System.ComponentModel.Win32Exception ex) { Error(ex); }
+            });
         m.IsOpen = true;
     }
     void Browse()
     {
         var dialog = new OpenFileDialog { Filter = "Game executable (*.exe)|*.exe", CheckFileExists = true };
-        if (dialog.ShowDialog(this) == true) SelectProfile(dialog.SafeFileName, 0);
+        if (dialog.ShowDialog(this) == true) SelectProfile(dialog.FileName, 0);
     }
     internal void SelectProfile(string file, int id, string? result = null)
     {
@@ -162,6 +231,7 @@ public partial class MainWindow : Window
         {
             using var p = new Nvidia(file);
             Stop();
+            ApplyButton.IsEnabled = Target.IsEnabled = true;
             mode = Mode.Profile;
             exe = file;
             processId = id;
@@ -171,8 +241,10 @@ public partial class MainWindow : Window
             if (p.Effective is >=20 and <=1000) fps = p.Effective;
             Target.Text = fps.ToString();
             Plot.Target = p.Effective;
-            Status.Text = $"NVIDIA profile: {file}";
+            ResetHud();
+            Status.Text = $"NVIDIA profile: {Path.GetFileName(file)}";
             Status.ToolTip = p.Name;
+            Stats.ToolTip = "Profile settings. Restart the game after changing the cap.";
             string limit = p.Override switch { null => "inherited", 0 => "off", _ => $"{p.Override} FPS" };
             Stats.Text = $"Limit: {limit}  |  External driver";
             Plot.Reset(result == null ? "Apply saves a per-game limit.\nRestart the game to use it." :
@@ -182,46 +254,115 @@ public partial class MainWindow : Window
         catch (Exception ex) { Error(ex); }
     }
 
+    void ResetHud()
+    {
+        string label = mode switch {
+            Mode.Clock => "Local clock · CPU only",
+            Mode.Direct3D => "Direct3D 11 · Present",
+            Mode.Warp => "Late warp · Present",
+            _ => Path.GetFileName(exe) + " · Displayed"
+        };
+        Hud.Reset(label,Plot.Target,mode == Mode.Profile);
+        if (mode == Mode.Profile) Hud.Clear("Select live tracking");
+    }
     void Label()
     {
         Status.Text = mode == Mode.Clock ? "Timing test: Local clock" : "Limiting: FrameAtTime.Probe.exe";
+        if (mode == Mode.Warp) Status.Text = "Late warp test: Original left · corrected right";
         Status.ToolTip = mode == Mode.Clock ? "Local CPU timer only" : "Before each Direct3D Present";
+        Stats.ToolTip = "Mean of the last 120 intervals";
         Stats.Text = "Waiting for samples…";
     }
     internal void Start(Mode next)
     {
         Stop();
+        ApplyButton.IsEnabled = Target.IsEnabled = true;
         mode = next;
         Target.Text = fps.ToString();
         Plot.Target = fps;
         Plot.Reset();
         Label();
+        ResetHud();
+        if (mode != Mode.Clock) Hud.Show();
         var queue = buffer;
-        var flag = mode == Mode.Clock ? "--clock" : "--d3d";
+        var flag = mode switch { Mode.Clock => "--clock", Mode.Warp => "--warp", _ => "--d3d" };
         Launch(probe, $"{flag} {fps}", line =>
         {
             var fields = line.Split(',');
             if (fields.Length == 3 && int.TryParse(fields[0],out var rate) && double.TryParse(fields[2],
-                NumberStyles.Float, CultureInfo.InvariantCulture, out var ms)) queue.Enqueue((rate,ms));
+                NumberStyles.Float, CultureInfo.InvariantCulture, out var ms)) queue.Enqueue(new Sample(rate,ms));
         });
     }
-    void MonitorGame()
+    internal void ReplayFile(string path)
+    {
+        var playback = new Replay(path);
+        Stop();
+        mode = Mode.Replay;
+        replay = playback;
+        ApplyButton.IsEnabled = Target.IsEnabled = false;
+        Target.Text = "—";
+        Status.Text = $"Replay: {playback.Name}";
+        Status.ToolTip = path;
+        Stats.Text = "Reading capture…";
+        Stats.ToolTip = path;
+        Plot.Target = 0;
+        Plot.Reset();
+        Hud.Reset($"Replay · {playback.Name} · Displayed",0,true);
+        Hud.Show();
+        lastSample = Environment.TickCount64;
+    }
+    internal void MonitorGame(bool benchmark)
     {
         try
         {
-            using var game = Process.GetProcessById(processId);
-            if (!(game.ProcessName+".exe").Equals(exe,StringComparison.OrdinalIgnoreCase)) throw new IOException("Select the game again.");
-            var location = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-                @"NVIDIA Corporation\FrameViewSDK\bin\PresentMon_x64.exe");
-            if (!File.Exists(location)) throw new FileNotFoundException("Install NVIDIA FrameView SDK with PresentMon to measure games.");
-            var queue = buffer;
-            var parser = new PresentCsv(processId);
-            Plot.Reset("Waiting for DirectX frames…");
-            Stats.Text = "PresentMon  |  Waiting for samples…";
-            Launch(location, $"--process_id {processId} --output_stdout --no_console_stats --v1_metrics --terminate_on_proc_exit --session_name FrameAtTime_{Environment.ProcessId}",
-                line => { if (parser.Read(line) is double ms) queue.Enqueue((0,ms)); });
+            if (!string.Equals(ExecutablePath.ForPid(processId),exe,StringComparison.OrdinalIgnoreCase)) throw new IOException("Select the game again.");
+            if (!File.Exists(Capture.Intel)) throw new FileNotFoundException("Install the optional Intel PresentMon component. See README.");
+            Stop();
+            recording = benchmark;
+            parser = new PresentCsv(processId);
+            trace = new LiveTrace(processId,benchmark);
+            ResetHud();
+            Hud.Clear(benchmark ? "Return to the game · 5 s" : "Waiting for display data");
+            Hud.Show();
+            Plot.Reset("Waiting for PresentMon…");
+            Stats.Text = benchmark ? "Benchmark  ·  30 s after a 5 s delay" : "Tracking  ·  CSV recording";
+            Stats.ToolTip = trace.PathName;
+            lastSample = Environment.TickCount64;
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        {
+            Stats.Text = "Capture cancelled";
+            Plot.Reset("Windows permission was not granted.");
+            Hud.Clear("Capture cancelled");
         }
         catch (Exception ex) { Error(ex); }
+    }
+
+    void FinishTrace()
+    {
+        string path = trace!.PathName;
+        trace.Dispose();
+        trace = null;
+        if (!recording)
+        {
+            Stats.Text = Hud.Frames > 0 ? "Tracking stopped  ·  CSV saved" : "No data  ·  Check ETW permissions";
+            if (Hud.Frames == 0) Hud.Clear("No display data");
+            return;
+        }
+        try
+        {
+            var data = CaptureResult.Analyze(File.ReadLines(path),processId,Plot.Target);
+            Status.Text = FormattableString.Invariant($"Presented: {data.PresentedFps:0.00}  |  Displayed: {data.DisplayedFps:0.00} FPS");
+            var error = data.ErrorP99 is double p99 ? $"  |  p99 error: {p99:0.00} ms" : "";
+            Stats.Text = $"Dropped: {data.Drops} / {data.Presents}{error}";
+            Plot.Reset();
+            foreach (var dt in data.Displayed.TakeLast(180)) Plot.Add(dt);
+            Hud.SourceLabel.Text = "Benchmark complete · Displayed";
+            Hud.Rate.Text = $"{data.DisplayedFps:0.00} FPS";
+            Hud.Timing.Text = $"{1000/data.DisplayedFps:0.00} ms";
+            Hud.Detail.Text = Stats.Text;
+        }
+        catch (Exception ex) { Stats.Text = "Capture unavailable"; Plot.Reset(ex.Message); Hud.Clear("Capture unavailable"); }
     }
     void Launch(string file, string args, Action<string> read)
     {
@@ -241,18 +382,16 @@ public partial class MainWindow : Window
     }
     void Stop()
     {
+        replay?.Dispose();
+        replay = null;
+        trace?.Dispose();
+        trace = null;
+        parser = null;
+        buffer = new();
         if (child is not { } p) return;
         child = null;
-        buffer = new();
         try
         {
-            if (mode == Mode.Profile && !p.HasExited)
-            {
-                using var stop = Process.Start(new ProcessStartInfo(p.StartInfo.FileName,
-                    $"--session_name FrameAtTime_{Environment.ProcessId} --terminate_existing_session")
-                    { UseShellExecute = false, CreateNoWindow = true });
-                stop?.WaitForExit(1000);
-            }
             if (!p.HasExited) p.StandardInput.Close();
             if (!p.WaitForExit(600)) p.Kill();
         }
@@ -261,35 +400,68 @@ public partial class MainWindow : Window
     }
     void Refresh(object? sender,EventArgs e)
     {
-        if (child == null) return;
-        if (child.HasExited)
+        if (child == null && trace == null && replay == null) return;
+        if (replay != null)
+        {
+            try
+            {
+                if (!replay.Pump(buffer.Enqueue))
+                {
+                    Status.Text = $"Replay complete: {replay.Name}";
+                    Hud.SourceLabel.Text = $"Replay complete · {replay.Name}";
+                    replay.Dispose();
+                    replay = null;
+                }
+            }
+            catch (IOException ex) { Stop(); Plot.Reset(ex.Message); return; }
+        }
+        bool finished = false;
+        if (trace != null)
+        {
+            finished = trace.Done;
+            try
+            {
+                trace.Read(line =>
+                {
+                    if (parser!.ReadFrame(line) is { } frame)
+                        buffer.Enqueue(new Sample(0,frame.Presented,frame.Displayed,frame.Dropped));
+                });
+            }
+            catch (IOException) { if (!finished) return; }
+        }
+        if (child is { HasExited:true })
         {
             Stop();
-            Stats.Text = mode == Mode.Profile ? "PresentMon stopped" : "Test stopped";
-            Plot.Reset(mode == Mode.Profile ? "Check ETW permissions and game status." : "Press Apply to restart.");
+            Stats.Text = "Test stopped";
+            Hud.Clear("Test stopped");
+            Plot.Reset("Press Apply to restart.");
             return;
         }
         bool changed = false;
         while (buffer.TryDequeue(out var sample))
         {
-            if (mode != Mode.Profile && sample.fps != fps) continue;
-            if (!double.IsFinite(sample.ms) || sample.ms <= 0) continue;
-            Plot.Add(sample.ms);
+            if (mode is not (Mode.Profile or Mode.Replay) && sample.Fps != fps) continue;
+            if (!double.IsFinite(sample.Ms) || sample.Ms <= 0) continue;
+            Hud.Add(sample);
+            Plot.Add(sample.Ms);
             changed = true;
         }
+        if (finished) { FinishTrace(); return; }
         if (!changed)
         {
             if (Environment.TickCount64 - lastSample > 3000 && Plot.Mean != null)
             {
                 Plot.Reset("Waiting for frames…");
                 Stats.Text = "No recent samples";
+                Hud.Clear("Waiting for frames");
             }
             return;
         }
         lastSample = Environment.TickCount64;
-        var source = mode switch { Mode.Clock => "QPC (64-bit)", Mode.Direct3D => "D3D11 (64-bit)", _ => "PresentMon" };
+        var source = mode switch { Mode.Clock => "QPC (64-bit)", Mode.Direct3D or Mode.Warp => "D3D11 (64-bit)", _ => "PresentMon" };
         var avg = Plot.Mean!.Value;
         Stats.Text = FormattableString.Invariant($"FPS: {1000/avg:F0}  |  Time: {avg:F2} ms  |  API: {source}");
         Plot.InvalidateVisual();
+        Hud.UpdateStats();
     }
 }
