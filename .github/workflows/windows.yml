@@ -1,0 +1,91 @@
+name: Windows CI and releases
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build, test and package x64
+    runs-on: windows-2025
+    timeout-minutes: 25
+    outputs:
+      commit: ${{ steps.version.outputs.commit }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 8.0.x
+      - name: Set application version
+        id: version
+        shell: pwsh
+        run: |
+          $version = "0.0.0-ci.$env:GITHUB_RUN_NUMBER"
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            if ($env:GITHUB_REF_NAME -cnotmatch '^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-(alpha|beta|rc)\.[1-9]\d*)?$') {
+              throw 'Expected vX.Y.Z or a preview such as vX.Y.Z-rc.1'
+            }
+            $version = $env:GITHUB_REF_NAME.Substring(1)
+          }
+          "Version=$version" >> $env:GITHUB_ENV
+          "commit=$(git rev-parse HEAD)" >> $env:GITHUB_OUTPUT
+      - name: Fetch verified PresentMon and Streamline dependencies
+        shell: pwsh
+        run: |
+          .\Tests\Get-PresentMon.ps1
+          .\Tests\Get-Streamline.ps1
+      - name: Compile native helpers and WPF app and run deterministic tests
+        shell: cmd
+        run: build.cmd
+      - name: Assemble and verify distribution
+        shell: pwsh
+        run: .\Tests\Package.ps1 -Version $env:Version
+      - name: Upload checked Windows package
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: FrameAtTime-win-x64
+          path: |
+            out/release/FrameAtTime-win-x64.zip
+            out/release/FrameAtTime-win-x64.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publish GitHub release
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+      - name: Verify tag and publish the tested files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.build.outputs.commit }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum --check FrameAtTime-win-x64.zip.sha256
+          tag="$GITHUB_REF_NAME"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$COMMIT"
+          flags=()
+          if [[ "$tag" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$tag" FrameAtTime-win-x64.zip FrameAtTime-win-x64.zip.sha256 \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "Frame At Time $tag" \
+            --notes "Windows x64 · Requires .NET 8 Desktop Runtime x64. Extract the ZIP and run FrameAtTime.exe. PresentMon is included. RTX Studio is optional. [Setup and usage](https://github.com/$GITHUB_REPOSITORY/blob/$tag/README.md) · [Español](https://github.com/$GITHUB_REPOSITORY/blob/$tag/README.es.md)" \
+            --generate-notes "${flags[@]}"

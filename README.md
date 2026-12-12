@@ -6,12 +6,15 @@
   Frame pacing, adaptive output and a live frametime graph for Windows.
 </p>
 <p align="center">
+  <a href="https://github.com/DanielD2G/FrameAtTime/releases/latest/download/FrameAtTime-win-x64.zip"><strong>Download for Windows x64</strong></a> ·
   <a href="README.es.md"><strong>Español</strong></a> ·
   <a href="#build-and-run">Build and run</a> ·
   <a href="#auto-fps">Auto FPS</a> ·
   <a href="docs/mediciones.md">Benchmarks</a> ·
   <a href="LICENSE">MIT license</a>
 </p>
+
+[![Windows CI and releases](https://github.com/DanielD2G/FrameAtTime/actions/workflows/windows.yml/badge.svg?branch=main)](https://github.com/DanielD2G/FrameAtTime/actions/workflows/windows.yml)
 
 Two runs can average 60 FPS and feel different. At 60 FPS, each frame should last about **16.67 ms**. Frame At Time shows how far individual frames stray from that target and lets you try different ways of pacing them.
 
@@ -30,6 +33,12 @@ These graphs replay two Assetto Corsa runs on a 120 Hz display. The steadier run
 | Set a persistent game limit | **Four squares → select game → Apply** | Saves an NVIDIA driver profile. Restart the game to pick up the setting. |
 | Inspect frame delivery | **Track live + save CSV** or **Replay CSV** | Records a selected process with PresentMon or replays a capture. |
 | Pace a game you develop | [C++ integration](#engine-integration) | Controls the render loop directly before Present. |
+
+## Install on Windows
+
+Download the [Windows x64 ZIP](https://github.com/DanielD2G/FrameAtTime/releases/latest/download/FrameAtTime-win-x64.zip), extract the whole folder and open `FrameAtTime.exe`. Install the **[.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/en-us/download/dotnet/8.0)** if prompted. [Release notes and SHA-256 checksums](https://github.com/DanielD2G/FrameAtTime/releases) are available for each version.
+
+PresentMon is bundled. To enable the optional RTX Studio, run `.\Get-Streamline.ps1 -Destination .` in PowerShell from the extracted folder. This downloads the NVIDIA runtime and checks the archive hash and DLL signatures.
 
 ## Build and run
 
@@ -85,6 +94,19 @@ while (running) {
 ```
 
 For adaptive rendering, [AutoPacer.hpp](Native/AutoPacer.hpp) uses work time measured separately from limiter and V-Sync waits. The [integration guide](README.es.md#integración-en-un-motor-propio) includes an example.
+
+## Automated builds and releases
+
+[GitHub Actions](.github/workflows/windows.yml) builds Windows x64, runs the CPU and parser tests and verifies the ZIP on pull requests, pushes to `main` and manual runs. GPU and game benchmarks run separately on physical hardware.
+
+To publish, tag a tested commit on `main` and push that tag. Replace the example version with a new one.
+
+```powershell
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+Tags like `v0.2.0-rc.1` create prereleases. The workflow also accepts `-alpha.1` and `-beta.1`. Only a tag push can publish the tested ZIP and its SHA-256 checksum.
 
 ## Testing and license
 

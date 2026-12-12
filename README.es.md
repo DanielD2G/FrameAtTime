@@ -1,12 +1,14 @@
 # <img src="docs/FrameAtTime.svg" alt="" width="40" align="absmiddle"> Frame At Time
 
-[English](README.md) · [Compilación](#compilación-y-pruebas) · [Auto FPS](#auto-fps) · [Mediciones](docs/mediciones.md) · [Licencia MIT](LICENSE)
+[Descargar para Windows x64](https://github.com/DanielD2G/FrameAtTime/releases/latest/download/FrameAtTime-win-x64.zip) · [English](README.md) · [Compilación](#compilación-y-pruebas) · [Auto FPS](#auto-fps) · [Mediciones](docs/mediciones.md) · [Licencia MIT](LICENSE)
 
 Frame At Time mide el tiempo entre cuadros, permite guardar límites por juego en perfiles NVIDIA y ajusta automáticamente la salida de una ventana. También incluye un módulo C++ para motores que controlan el renderizado directamente.
 
 ![Auto FPS en la prueba Direct3D 11 a 120 FPS](docs/auto-high.png)
 
 ## Uso
+
+Descargá el [ZIP de Windows x64](https://github.com/DanielD2G/FrameAtTime/releases/latest/download/FrameAtTime-win-x64.zip), extraé todos los archivos y abrí `FrameAtTime.exe`. Instalá [.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/es-es/download/dotnet/8.0) si Windows lo solicita. En [Releases](https://github.com/DanielD2G/FrameAtTime/releases) podés consultar los cambios y la suma SHA-256 de cada versión.
 
 Para que la aplicación elija los FPS por vos, pulsá **Auto FPS** y seleccioná una ventana o el ejecutable antes de abrir el juego. [Cómo funciona el ajuste automático](#auto-fps).
 
@@ -176,6 +178,12 @@ Las siguientes pruebas requieren una GPU Direct3D 11. Cerrá la utilidad antes d
 ```
 
 Con `-Driver` se modifica temporalmente sólo el perfil de `FrameAtTime.Probe.exe`. Si se interrumpe el proceso antes del cierre, `.\out\tests\Tests.exe 0` restaura el perfil respaldado. Las pruebas de Measure guardan sus CSV en una carpeta única bajo `out\sessions` y bloquean otra ejecución simultánea del mismo script. Ver [resultados y limitaciones](docs/mediciones.md).
+
+### Publicación automática
+
+[GitHub Actions](.github/workflows/windows.yml) compila para Windows x64, ejecuta las pruebas deterministas y verifica el ZIP en cada pull request, actualización de `main` o ejecución manual. Las pruebas gráficas se realizan por separado en un equipo con GPU.
+
+Para publicar una versión, elegí un commit probado en `main`, creá una etiqueta nueva con `git tag v0.2.0` y subila con `git push origin v0.2.0`. Reemplazá el ejemplo por la versión que corresponda. Las etiquetas con sufijo `-alpha.1`, `-beta.1` o `-rc.1` generan versiones preliminares. Solo al subir una etiqueta se publican el ZIP verificado y su suma SHA-256.
 
 ### Sesiones independientes de análisis
 
