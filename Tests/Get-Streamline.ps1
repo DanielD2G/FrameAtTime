@@ -1,6 +1,10 @@
 param([string]$Destination=(Join-Path (Split-Path $PSScriptRoot -Parent) 'out'))
 $ErrorActionPreference='Stop'
 $version='2.14.16'
+if ((Test-Path -LiteralPath "$PSScriptRoot\sq.version") -and !$PSBoundParameters.ContainsKey('Destination')) {
+    # Velopack replaces the entire current directory on each update.
+    $Destination = Join-Path $env:LOCALAPPDATA "FrameAtTime\Streamline\$version"
+}
 $hash='32041e51db0cab709a271b72a352281b690c2abbd669a827809401a5dd23956b'
 $dir=Join-Path $Destination 'streamline'
 $bin=Join-Path $Destination 'RTX'

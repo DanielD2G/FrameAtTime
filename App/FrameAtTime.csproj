@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <StartupObject>FrameAtTime.Program</StartupObject>
     <TargetFramework>net8.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
@@ -9,6 +10,7 @@
     <ApplicationIcon>FrameAtTime.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
+  <ItemGroup><PackageReference Include="Velopack" Version="1.2.161" /></ItemGroup>
   <ItemGroup><InternalsVisibleTo Include="Tests" /></ItemGroup>
   <ItemGroup><Resource Include="..\docs\FrameAtTime.png" Link="FrameAtTime.png" /></ItemGroup>
 </Project>

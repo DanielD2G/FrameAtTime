@@ -1,6 +1,6 @@
 # <img src="docs/FrameAtTime.svg" alt="" width="40" align="absmiddle"> Frame At Time
 
-[Descargar para Windows x64](https://github.com/DanielD2G/FrameAtTime/releases/latest/download/FrameAtTime-win-x64.zip) · [English](README.md) · [Compilación](#compilación-y-pruebas) · [Auto FPS](#auto-fps) · [Mediciones](docs/mediciones.md) · [Licencia MIT](LICENSE)
+[Descargar instalador para Windows x64](https://github.com/DanielD2G/FrameAtTime/releases/latest/download/FrameAtTime-Setup.exe) · [English](README.md) · [Compilación](#compilación-y-pruebas) · [Auto FPS](#auto-fps) · [Mediciones](docs/mediciones.md) · [Licencia MIT](LICENSE)
 
 Frame At Time mide el tiempo entre cuadros, permite guardar límites por juego en perfiles NVIDIA y ajusta automáticamente la salida de una ventana. También incluye un módulo C++ para motores que controlan el renderizado directamente.
 
@@ -8,7 +8,9 @@ Frame At Time mide el tiempo entre cuadros, permite guardar límites por juego e
 
 ## Uso
 
-Descargá el [ZIP de Windows x64](https://github.com/DanielD2G/FrameAtTime/releases/latest/download/FrameAtTime-win-x64.zip), extraé todos los archivos y abrí `FrameAtTime.exe`. Instalá [.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/es-es/download/dotnet/8.0) si Windows lo solicita. En [Releases](https://github.com/DanielD2G/FrameAtTime/releases) podés consultar los cambios y la suma SHA-256 de cada versión.
+Ejecutá **[FrameAtTime-Setup.exe](https://github.com/DanielD2G/FrameAtTime/releases/latest/download/FrameAtTime-Setup.exe)**. Si usabas el ZIP 0.1.0, cerrá esa copia e instalá la nueva una vez. Se conservan los perfiles y las capturas. El instalador comprueba si tenés [.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/es-es/download/dotnet/8.0). Windows puede advertir que el instalador no tiene firma digital. Podés verificar la suma SHA-256 en [Releases](https://github.com/DanielD2G/FrameAtTime/releases).
+
+**Actualizaciones automáticas.** La versión instalada consulta la última publicación estable al abrir y cada cuatro horas en una sesión normal. Descarga el paquete en segundo plano, verifica su integridad y lo instala cuando cerrás la última ventana. También podés usar **Menú → Check for updates**. Las versiones preliminares quedan excluidas. El [ZIP portátil](https://github.com/DanielD2G/FrameAtTime/releases/latest/download/FrameAtTime-win-x64.zip) se actualiza manualmente.
 
 Para que la aplicación elija los FPS por vos, pulsá **Auto FPS** y seleccioná una ventana o el ejecutable antes de abrir el juego. [Cómo funciona el ajuste automático](#auto-fps).
 
@@ -164,7 +166,7 @@ Hace falta Windows x64, .NET 8 SDK y Visual Studio 2022 Build Tools con C++ x64 
 .\out\FrameAtTime.exe
 ```
 
-Para incluir el módulo opcional RTX al compilar, ejecutá `.\Tests\Get-Streamline.ps1` antes de `.\build.cmd`. En la distribución ZIP, ejecutá `.\Get-Streamline.ps1 -Destination .` desde la carpeta extraída para descargar el runtime oficial. Se verifica el SHA-256 del archivo de [Streamline 2.14.16](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16) y las firmas de NVIDIA. El SDK y sus bibliotecas conservan sus licencias propias y quedan fuera del repositorio. Los controles de perfiles y la reproyección externa funcionan sin el paquete RTX.
+Para activar RTX Studio tras instalar la aplicación, ejecutá `& "$env:LOCALAPPDATA\FrameAtTimeDesktop\current\Get-Streamline.ps1"` en PowerShell. El runtime se guarda fuera del directorio que se reemplaza al actualizar. En el ZIP, ejecutá `.\Get-Streamline.ps1 -Destination .` desde la carpeta extraída. Para compilarlo desde el repositorio, ejecutá `.\Tests\Get-Streamline.ps1` antes de `.\build.cmd`. Se verifica el SHA-256 del archivo de [Streamline 2.14.16](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16) y las firmas de NVIDIA. Los controles de perfiles y la reproyección externa funcionan sin el paquete RTX.
 
 El build ejecuta pruebas deterministas del reloj, política de sesión y parser CSV. Para consultar la frecuencia de escritorio, la señal nominal del monitor y el reloj de medición sin abrir ventanas ni tocar perfiles, usá `.\out\FrameAtTime.Output.exe --signal`.
 
@@ -183,7 +185,7 @@ Con `-Driver` se modifica temporalmente sólo el perfil de `FrameAtTime.Probe.ex
 
 [GitHub Actions](.github/workflows/windows.yml) compila para Windows x64, ejecuta las pruebas deterministas y verifica el ZIP en cada pull request, actualización de `main` o ejecución manual. Las pruebas gráficas se realizan por separado en un equipo con GPU.
 
-Para publicar una versión, elegí un commit probado en `main`, creá una etiqueta nueva con `git tag v0.2.0` y subila con `git push origin v0.2.0`. Reemplazá el ejemplo por la versión que corresponda. Las etiquetas con sufijo `-alpha.1`, `-beta.1` o `-rc.1` generan versiones preliminares. Solo al subir una etiqueta se publican el ZIP verificado y su suma SHA-256.
+Para publicar una versión, elegí un commit probado en `main`, creá una etiqueta nueva con `git tag v0.3.0` y subila con `git push origin v0.3.0`. Reemplazá el ejemplo por la versión que corresponda. Las etiquetas con sufijo `-alpha.1`, `-beta.1` o `-rc.1` generan versiones preliminares. Al subir la etiqueta se publican el instalador, el ZIP, sus sumas SHA-256 y los archivos JSON y NUPKG que usa [Velopack](docs/Velopack-LICENSE.txt) para actualizar.
 
 ### Sesiones independientes de análisis
 

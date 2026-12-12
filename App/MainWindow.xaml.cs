@@ -254,6 +254,7 @@ public partial class MainWindow : Window
             else Item(m, "Stop tracking", () => SelectProfile(exe,processId));
         }
         m.Items.Add(new Separator());
+        if (updates != null) Item(m, updates.Label, CheckUpdates);
         Item(m, "How it works", () => MessageBox.Show(this,
             "Local timing measures a CPU clock. The Direct3D test measures calls to Present in our own window. Both support live changes.\n\nChoose a game with the four tiles. Gray means unverified or irregular timing. Green requires sustained intervals within 1.5% of target and 0.25 ms.\n\nApply saves a persistent NVIDIA profile by executable name. Restart the game to pick up changes. Use Restore to undo.\n\nPace window live displays a captured copy. Use windowed mode with in-game V-Sync. Check the game's policy before enabling optional PresentMon monitoring. No anti-cheat compatibility is guaranteed.",
             Title));
@@ -355,7 +356,7 @@ public partial class MainWindow : Window
             Stats.ToolTip=file;
             var lines=outputLines=new ConcurrentQueue<string>();
             RtxMeasurements=new RtxStats();
-            Launch(RtxOptions.Program,rtx.Args(fps),lines.Enqueue,true);
+            Launch(RtxOptions.PrepareProgram(),rtx.Args(fps),lines.Enqueue,true);
         }
         catch(Exception ex) { EndOutput("RTX stopped"); Error(ex); }
     }

@@ -1,5 +1,6 @@
 using FrameAtTime;
 
+if (args is ["update",var folder,var version]) return await UpdateTest.Run(folder,version);
 if (args is ["session",var csvPath,var rateText,var startText,var endText])
     return OfflineSession.Run(csvPath,int.Parse(rateText),int.Parse(startText),int.Parse(endText));
 if (args is ["ui"]) return UiTest.Run();
@@ -43,6 +44,7 @@ if (args is ["displays"])
 }
 if (args.Length == 0)
 {
+    UpdateTest.Policy();
     var requested=new DlssValues(null,null,null,null,null);
     if(requested.Apply(1,4)!=new DlssValues(1,2,1,2,3) ||
         requested.Apply(2,1)!=new DlssValues(1,4,null,null,null) || requested.Apply(0,1)!=requested)

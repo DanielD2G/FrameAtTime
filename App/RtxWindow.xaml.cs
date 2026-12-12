@@ -9,10 +9,21 @@ internal record RtxOptions(int Quality=0, int Factor=1, bool Boost=false)
 {
     public string Label => Quality switch {0=>"DLSS Quality",1=>"DLAA",_=>"Native"};
     public string Args(int fps) => $"{(Quality switch {0=>"quality",1=>"dlaa",_=>"native"})} {fps} {Factor} {(Boost?1:0)}";
-    public static string Program => Path.Combine(AppContext.BaseDirectory,"RTX","FrameAtTime.RTX.exe");
-    public static bool Installed => File.Exists(Program) &&
+    static string Bundled => Path.Combine(AppContext.BaseDirectory,"RTX","FrameAtTime.RTX.exe");
+    static string Runtime => File.Exists(Path.Combine(AppContext.BaseDirectory,"sq.version"))
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "FrameAtTime","Streamline","2.14.16","RTX")
+        : Path.Combine(AppContext.BaseDirectory,"RTX");
+    public static bool Installed => File.Exists(Bundled) &&
         new[]{"sl.interposer","sl.common","sl.pcl","sl.reflex","sl.dlss","sl.dlss_g","nvngx_dlss","nvngx_dlssg"}
-            .All(dll=>File.Exists(Path.Combine(AppContext.BaseDirectory,"RTX",dll+".dll")));
+            .All(dll=>File.Exists(Path.Combine(Runtime,dll+".dll")));
+    public static string PrepareProgram()
+    {
+        // Launch the current helper beside its matching optional DLLs.
+        string path = Path.Combine(Runtime,Path.GetFileName(Bundled));
+        if (path != Bundled) File.Copy(Bundled,path,true);
+        return path;
+    }
 }
 
 internal sealed class RtxStats

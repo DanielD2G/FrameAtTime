@@ -6,7 +6,7 @@
   Frame pacing, adaptive output and a live frametime graph for Windows.
 </p>
 <p align="center">
-  <a href="https://github.com/DanielD2G/FrameAtTime/releases/latest/download/FrameAtTime-win-x64.zip"><strong>Download for Windows x64</strong></a> ·
+  <a href="https://github.com/DanielD2G/FrameAtTime/releases/latest/download/FrameAtTime-Setup.exe"><strong>Download Windows installer (.exe)</strong></a> ·
   <a href="README.es.md"><strong>Español</strong></a> ·
   <a href="#build-and-run">Build and run</a> ·
   <a href="#auto-fps">Auto FPS</a> ·
@@ -36,9 +36,13 @@ These graphs replay two Assetto Corsa runs on a 120 Hz display. The steadier run
 
 ## Install on Windows
 
-Download the [Windows x64 ZIP](https://github.com/DanielD2G/FrameAtTime/releases/latest/download/FrameAtTime-win-x64.zip), extract the whole folder and open `FrameAtTime.exe`. Install the **[.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/en-us/download/dotnet/8.0)** if prompted. [Release notes and SHA-256 checksums](https://github.com/DanielD2G/FrameAtTime/releases) are available for each version.
+Download and run **[FrameAtTime-Setup.exe](https://github.com/DanielD2G/FrameAtTime/releases/latest/download/FrameAtTime-Setup.exe)**. Setup checks for the [.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/en-us/download/dotnet/8.0). The installer is unsigned. Windows may display a publisher warning. [Releases](https://github.com/DanielD2G/FrameAtTime/releases) include SHA-256 checksums.
 
-PresentMon is bundled. To enable the optional RTX Studio, run `.\Get-Streamline.ps1 -Destination .` in PowerShell from the extracted folder. This downloads the NVIDIA runtime and checks the archive hash and DLL signatures.
+**Automatic updates** start with the installer. If you use the original 0.1.0 ZIP, close it and run Setup once. Your profiles and captures stay in place. The installed app checks the latest stable GitHub release at launch and every four hours while running normally. It verifies the update package and applies it after the last window closes. Use **Menu → Check for updates** to check manually. Preview versions are skipped. The JSON and NUPKG assets are for the updater.
+
+The [portable ZIP](https://github.com/DanielD2G/FrameAtTime/releases/latest/download/FrameAtTime-win-x64.zip) uses manual updates. Extract the entire archive and run `FrameAtTime.exe`.
+
+Both editions include PresentMon. For optional RTX Studio, run `& "$env:LOCALAPPDATA\FrameAtTimeDesktop\current\Get-Streamline.ps1"` in PowerShell after installation. The NVIDIA runtime is kept outside the update folder. For the portable ZIP, run `.\Get-Streamline.ps1 -Destination .` from the extracted folder.
 
 ## Build and run
 
@@ -102,14 +106,14 @@ For adaptive rendering, [AutoPacer.hpp](Native/AutoPacer.hpp) uses work time mea
 To publish, tag a tested commit on `main` and push that tag. Replace the example version with a new one.
 
 ```powershell
-git tag v0.2.0
-git push origin v0.2.0
+git tag v0.3.0
+git push origin v0.3.0
 ```
 
-Tags like `v0.2.0-rc.1` create prereleases. The workflow also accepts `-alpha.1` and `-beta.1`. Only a tag push can publish the tested ZIP and its SHA-256 checksum.
+Tags like `v0.3.0-rc.1` create prereleases. The workflow also accepts `-alpha.1` and `-beta.1`. Only a tag push publishes the installer, portable ZIP, checksums, update manifest and full package. Keep the manifest and package together in the release so installed clients can update.
 
 ## Testing and license
 
 Run `.\out\tests\Tests.exe auto` on a 120 Hz display to exercise the live D3D11 rate changes with the overlay visible. The [test guide](README.es.md#compilación-y-pruebas) covers additional GPU tests and offline analysis. Please include the display refresh rate, pacing mode and steps to reproduce when [reporting a problem](https://github.com/DanielD2G/FrameAtTime/issues).
 
-Frame At Time is distributed under the [MIT License](LICENSE). [PresentMon](docs/PresentMon-LICENSE.txt) and the optional NVIDIA Streamline components retain their respective licenses.
+Frame At Time is distributed under the [MIT License](LICENSE). [Velopack](docs/Velopack-LICENSE.txt), [PresentMon](docs/PresentMon-LICENSE.txt) and the optional NVIDIA Streamline components retain their respective licenses.

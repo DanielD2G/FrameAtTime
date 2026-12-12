@@ -29,7 +29,7 @@ jobs:
         id: version
         shell: pwsh
         run: |
-          $version = "0.0.0-ci.$env:GITHUB_RUN_NUMBER"
+          $version = "0.0.1-ci.$env:GITHUB_RUN_NUMBER"
           if ($env:GITHUB_REF_TYPE -eq 'tag') {
             if ($env:GITHUB_REF_NAME -cnotmatch '^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-(alpha|beta|rc)\.[1-9]\d*)?$') {
               throw 'Expected vX.Y.Z or a preview such as vX.Y.Z-rc.1'
@@ -37,10 +37,13 @@ jobs:
             $version = $env:GITHUB_REF_NAME.Substring(1)
           }
           "Version=$version" >> $env:GITHUB_ENV
+          "version=$version" >> $env:GITHUB_OUTPUT
           "commit=$(git rev-parse HEAD)" >> $env:GITHUB_OUTPUT
       - name: Fetch verified PresentMon and Streamline dependencies
         shell: pwsh
         run: |
+          dotnet tool install vpk --tool-path out\tools --version 1.2.161
+          if ($LASTEXITCODE) { throw 'Could not install Velopack' }
           .\Tests\Get-PresentMon.ps1
           .\Tests\Get-Streamline.ps1
       - name: Compile native helpers and WPF app and run deterministic tests
@@ -55,6 +58,10 @@ jobs:
         with:
           name: FrameAtTime-win-x64
           path: |
+            out/release/FrameAtTime-Setup.exe
+            out/release/FrameAtTime-Setup.exe.sha256
+            out/release/releases.win.json
+            out/release/FrameAtTimeDesktop-${{ steps.version.outputs.version }}-full.nupkg
             out/release/FrameAtTime-win-x64.zip
             out/release/FrameAtTime-win-x64.zip.sha256
           if-no-files-found: error
@@ -80,12 +87,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sha256sum --check FrameAtTime-win-x64.zip.sha256
+          sha256sum --check FrameAtTime-win-x64.zip.sha256 FrameAtTime-Setup.exe.sha256
           tag="$GITHUB_REF_NAME"
+          package="FrameAtTimeDesktop-${tag#v}-full.nupkg"
+          test "$(jq -r '.Assets[0].FileName' releases.win.json)" = "$package"
+          echo "$(jq -r '.Assets[0].SHA256' releases.win.json)  $package" | sha256sum --check
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$COMMIT"
           flags=()
           if [[ "$tag" == *-* ]]; then flags+=(--prerelease); fi
-          gh release create "$tag" FrameAtTime-win-x64.zip FrameAtTime-win-x64.zip.sha256 \
+          gh release create "$tag" FrameAtTime-Setup.exe FrameAtTime-Setup.exe.sha256 \
+            releases.win.json "$package" FrameAtTime-win-x64.zip FrameAtTime-win-x64.zip.sha256 \
             --repo "$GITHUB_REPOSITORY" --verify-tag --title "Frame At Time $tag" \
-            --notes "Windows x64 · Requires .NET 8 Desktop Runtime x64. Extract the ZIP and run FrameAtTime.exe. PresentMon is included. RTX Studio is optional. [Setup and usage](https://github.com/$GITHUB_REPOSITORY/blob/$tag/README.md) · [Español](https://github.com/$GITHUB_REPOSITORY/blob/$tag/README.es.md)" \
+            --notes "**[Download FrameAtTime-Setup.exe](https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/FrameAtTime-Setup.exe)** for Windows x64. Install once for automatic stable updates on exit. The portable ZIP requires .NET 8 Desktop Runtime x64 and manual updates. The JSON and NUPKG files are for the updater. [Setup and usage](https://github.com/$GITHUB_REPOSITORY/blob/$tag/README.md) · [Español](https://github.com/$GITHUB_REPOSITORY/blob/$tag/README.es.md)" \
             --generate-notes "${flags[@]}"
