@@ -99,7 +99,9 @@ Hace falta Windows x64, .NET 8 SDK y Visual Studio 2022 Build Tools con C++ x64 
 .\out\FrameAtTime.exe
 ```
 
-El build ejecuta pruebas deterministas del reloj, política de sesión y parser CSV. Las siguientes pruebas requieren una GPU Direct3D 11. Cerrá la utilidad antes de correrlas. El test de UI también lee el perfil NVIDIA del ejecutable de prueba.
+El build ejecuta pruebas deterministas del reloj, política de sesión y parser CSV. Para consultar la frecuencia de escritorio, la señal nominal del monitor y el reloj de medición sin abrir ventanas ni tocar perfiles, usá `.\out\FrameAtTime.Output.exe --signal`.
+
+Las siguientes pruebas requieren una GPU Direct3D 11. Cerrá la utilidad antes de correrlas. El test de UI también lee el perfil NVIDIA del ejecutable de prueba. La prueba `output` está configurada para una pantalla de 120 Hz y cambia de 60 a 30 y después a 40 FPS con el overlay visible. Ver [control del reloj y de la señal](docs/mediciones.md#control-del-reloj-y-de-la-señal).
 
 ```powershell
 .\out\tests\Tests.exe ui

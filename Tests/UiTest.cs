@@ -103,7 +103,7 @@ static class UiTest
                     if (output)
                     {
                         string path = Path.Combine(AppContext.BaseDirectory,"FrameAtTime.Probe.exe");
-                        using var source = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path,"--source 120 13") {
+                        using var source = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path,"--source 120 18") {
                             UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true })!;
                         var drain = source.StandardOutput.ReadToEndAsync();
                         await Task.Delay(800);
@@ -122,6 +122,12 @@ static class UiTest
                         await Task.Delay(4700);
                         Assert(win.Hud.IsVisible && win.Plot.Mean is > 31 and < 35);
                         Capture("output30",win.Hud);
+                        Console.WriteLine(win.Stats.Text+" "+win.Hud.Detail.Text);
+                        win.Target.Text = "40";
+                        Click(win.ApplyButton);
+                        await Task.Delay(4800);
+                        Assert(win.Hud.IsVisible && win.Plot.Mean is > 24 and < 26);
+                        Capture("output40",win.Hud);
                         Console.WriteLine(win.Stats.Text+" "+win.Hud.Detail.Text);
                         await source.WaitForExitAsync();
                         await drain;

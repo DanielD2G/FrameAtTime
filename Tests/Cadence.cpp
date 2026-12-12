@@ -1,10 +1,20 @@
 #include "../Native/FramePacer.hpp"
+#include "../Native/Refresh.hpp"
 #include <cassert>
 #include <cstdio>
 
 using namespace frame_at_time;
 
 int main() {
+    static_assert(Refresh{60000,1001}.divisor(60)==1);
+    static_assert(Refresh{60000,1001}.divisor(59)==0);
+    static_assert(Refresh{120000,1001}.divisor(60)==2);
+    static_assert(Refresh{120000,1001}.divisor(30)==4);
+    static_assert(Refresh{120000,1001}.offset(2)==166833);
+    static_assert(Refresh{120,1}.offset(2)==166667);
+    static_assert(Refresh{120,1}.offset(4)==333333);
+    static_assert(Refresh{120,1}.divisor(117)==0);
+    static_assert(Refresh{120,0}.divisor(60)==0);
     static_assert(internalRate(120, Session::Protected) == 0);
     static_assert(internalRate(120, Session::Unknown) == 0);
     static_assert(internalRate(120, Session::OfflineOptIn) == 120);

@@ -190,3 +190,26 @@ En el ZIP de datos, los archivos `*-pm.csv` son de PresentMon, `*-panel.csv` de 
 ```
 
 El campo `ZeroVariation` exige al menos dos intervalos válidos con idéntica duración, sin pérdidas de medición, errores de refresco ni saltos o repeticiones de la fuente. Es un criterio más estricto que el color de la curva. En este equipo, QPC cuenta 10 millones de ticks por segundo. El período nominal de 60 FPS equivale a 166666,666… ticks. Los intervalos enteros del reloj no permiten representar esa duración exacta en cada muestra.
+
+### Control del reloj y de la señal
+
+La consulta de sólo lectura `FrameAtTime.Output.exe --signal` devolvió 120/1 Hz para el escritorio y la señal, 3840 × 2160 activos, 4400 × 2250 totales y 1.188.000.000 píxeles/s. El cociente del reloj de píxel y el tamaño total también da 120 Hz. Son los [parámetros de señal informados por Windows](https://learn.microsoft.com/windows/win32/api/wingdi/ns-wingdi-displayconfig_video_signal_info). La salida ahora usa la misma fracción de frecuencia que la interfaz y redondea una sola vez cada desplazamiento de varios refrescos. En un panel a 120000/1001 Hz, por ejemplo, el intervalo de dos refrescos se calcula como 16,6833 ms.
+
+Como control se ejecutó la escena D3D11 propia con el overlay visible a 60 → 30 → 40 FPS (`clock-output.csv`). La última tasa representa exactamente 250.000 ticks por cuadro en este [reloj QPC](https://learn.microsoft.com/windows/win32/sysinfo/acquiring-high-resolution-time-stamps). Se contó cada par consecutivo, separando los dos pasos pendientes por cambio. Los cuatro pasos de transición tuvieron el número esperado de refrescos.
+
+| Objetivo | Pares | Pares incompletos | Refrescos incorrectos | Pasos irregulares de fuente | Mínimo–máximo DXGI (ms) | Δ |
+| --- | ---: | ---: | ---: | ---: | --- | ---: |
+| 60 FPS desde el inicio | 237 | 4 | 1 | 5 | 8,3375–16,6705 | 8,333 ms |
+| 30 FPS | 140 | 0 | 0 | 0 | 33,3334–33,3355 | 2,1 µs |
+| 40 FPS | 334 | 0 | 0 | 0 | 24,9999–25,0020 | 2,1 µs |
+
+Los 334 pares a 40 FPS duraron tres refrescos cada uno, con cero capturas reutilizadas. La diferencia de 21 ticks persiste incluso al eliminar el período fraccionario. [Present en modo flip](https://learn.microsoft.com/windows/win32/api/dxgi/nf-dxgi-idxgiswapchain-present) permite pedir un mínimo de refrescos por imagen. Los datos de DXGI por sí solos no permiten identificar cuánto de esa diferencia corresponde al panel y cuánto al registro de las marcas de tiempo. Para contrastar la salida luminosa haría falta una medición óptica independiente con resolución suficiente.
+
+```powershell
+.\Analyze-Transition.ps1 clock-output.csv
+.\Analyze-Output.ps1 clock-output.csv 60 120 0 3.9999116 10000000
+.\Analyze-Output.ps1 clock-output.csv 30 120 4.0165180 8.7166912 10000000
+.\Analyze-Output.ps1 clock-output.csv 40 120 8.7499768 18 10000000
+```
+
+Se ensayó también iniciar la salida a un refresco por imagen durante los primeros diez envíos antes de pedir dos. En `priming-output.csv`, la primera transición a dos refrescos conservó un intervalo corto de un refresco. Hubo además 19 pasos irregulares de fuente en el tramo de dos refrescos. Se descartó la variante. El comando `.\Analyze-Transition.ps1 priming-output.csv` separa las fases por objetivo, transición y número esperado de refrescos.

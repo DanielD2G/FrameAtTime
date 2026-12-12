@@ -13,7 +13,10 @@
 #include <algorithm>
 #include <memory>
 #include <cmath>
+#include <vector>
+#include <cstring>
 #include "FramePacer.hpp"
+#include "Refresh.hpp"
 
 using namespace winrt;
 using namespace winrt::Windows::Graphics::Capture;
@@ -25,10 +28,41 @@ static bool matches(HWND target,DWORD pid) {
     return GetWindowThreadProcessId(target,&current) && current == pid && GetAncestor(target,GA_ROOT) == target;
 }
 
-static UINT divisor(int hz,int fps) {
-    for (UINT i=1; i<=4; ++i)
-        if (fps >= 20 && std::lround(double(hz)/i) == fps) return i;
-    return 0;
+static frame_at_time::Refresh refreshFor(const wchar_t* device) {
+    using namespace frame_at_time;
+    for (int attempt=0; attempt<3; ++attempt) {
+        UINT32 paths=0, modes=0;
+        if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS,&paths,&modes)!=ERROR_SUCCESS) break;
+        std::vector<DISPLAYCONFIG_PATH_INFO> path(paths);
+        std::vector<DISPLAYCONFIG_MODE_INFO> mode(modes);
+        const auto error = QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS,&paths,path.data(),&modes,mode.data(),nullptr);
+        if (error==ERROR_INSUFFICIENT_BUFFER) continue;
+        if (error!=ERROR_SUCCESS) break;
+        Refresh result;
+        for (UINT32 i=0; i<paths; ++i) {
+            const auto& s = path[i].sourceInfo;
+            const auto& t = path[i].targetInfo;
+            DISPLAYCONFIG_SOURCE_DEVICE_NAME source{};
+            source.header = { DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,sizeof source,s.adapterId,s.id };
+            if (DisplayConfigGetDeviceInfo(&source.header)!=ERROR_SUCCESS) continue;
+            if (device && lstrcmpiW(device,source.viewGdiDeviceName)) continue;
+            const Refresh current{t.refreshRate.Numerator,t.refreshRate.Denominator};
+            if (!device) {
+                std::wprintf(L"%ls desktop=%u/%u Hz QPC=%lld Hz",source.viewGdiDeviceName,
+                    current.numerator,current.denominator,frequency());
+                if (t.modeInfoIdx<modes && mode[t.modeInfoIdx].infoType==DISPLAYCONFIG_MODE_INFO_TYPE_TARGET) {
+                    const auto& v = mode[t.modeInfoIdx].targetMode.targetVideoSignalInfo;
+                    std::wprintf(L" signal=%u/%u Hz pixelRate=%llu active=%ux%u total=%ux%u scan=%u",
+                        v.vSyncFreq.Numerator,v.vSyncFreq.Denominator,v.pixelRate,v.activeSize.cx,v.activeSize.cy,
+                        v.totalSize.cx,v.totalSize.cy,static_cast<unsigned>(v.scanLineOrdering));
+                }
+                std::wprintf(L"\n");
+            } else if (result.denominator) return {}; // Cloned, ambiguous timing.
+            result = current;
+        }
+        return result;
+    }
+    return {};
 }
 
 static int run(HWND source, DWORD pid, int initial) {
@@ -38,12 +72,11 @@ static int run(HWND source, DWORD pid, int initial) {
     const auto monitor = MonitorFromWindow(source,MONITOR_DEFAULTTONULL);
     MONITORINFOEXW display{};
     display.cbSize = sizeof display;
-    DEVMODEW mode{};
-    mode.dmSize = sizeof mode;
-    if (!monitor || !GetMonitorInfoW(monitor,&display) ||
-        !EnumDisplaySettingsW(display.szDevice,ENUM_CURRENT_SETTINGS,&mode)) return 3;
-    const auto hz = static_cast<int>(mode.dmDisplayFrequency);
-    if (!divisor(hz,initial)) return 4;
+    if (!monitor || !GetMonitorInfoW(monitor,&display)) return 3;
+    const auto refresh = refreshFor(display.szDevice);
+    if (!refresh.numerator || !refresh.denominator) return 3;
+    if (!refresh.divisor(initial)) return 4;
+    const auto period = refresh.offset(1);
     if (!GraphicsCaptureSession::IsSupported()) return 5;
     auto factory = get_activation_factory<GraphicsCaptureItem,IGraphicsCaptureItemInterop>();
     GraphicsCaptureItem item{nullptr};
@@ -114,7 +147,7 @@ static int run(HWND source, DWORD pid, int initial) {
     bool visible = false;
     // At a target change the previous interval is still in flight. Keep
     // both the requested and the expected interval in the raw recording.
-    auto queued = divisor(hz,initial);
+    auto queued = refresh.divisor(initial);
     auto expected = queued;
     std::puts("fps,time_s,present_ms,source_ticks,reused,refreshes,present_id,present_refresh,sync_refresh,sync_qpc,expected_step,present_qpc,qpc_hz,submit_id,wanted_ticks,wait_us");
     std::fflush(stdout);
@@ -158,7 +191,7 @@ static int run(HWND source, DWORD pid, int initial) {
         check_hresult(DwmGetWindowAttribute(source,DWMWA_EXTENDED_FRAME_BOUNDS,&rect,sizeof rect));
         if (std::abs(rect.right-rect.left-size.Width)>2 || std::abs(rect.bottom-rect.top-size.Height)>2) return 9;
         const int rate = target;
-        const auto count = divisor(hz,rate);
+        const auto count = refresh.divisor(rate);
         if (!count) return 4;
         if (!previous) expected = queued = count;
         // Do not spend the first presentation slot on a blank buffer.
@@ -171,21 +204,20 @@ static int run(HWND source, DWORD pid, int initial) {
             }
             // Let the capture pool fill before taking over the game window.
             // Present can initially wake before the first vblank.
-            Sleep(static_cast<DWORD>((2000+hz-1)/hz));
+            Sleep(static_cast<DWORD>((refresh.offset(2)+9999)/10000));
         }
         if (WaitForSingleObjectEx(ready.get(),500,FALSE)!=WAIT_OBJECT_0) return 10;
         const auto wake = now();
         bool fresh = false;
         // Select the frame for a specific refresh, not whichever frame happened
         // to arrive just before this thread woke. Keep one refresh of headroom.
-        const Tick period = 10'000'000LL/hz;
-        const Tick predicted = anchor+(expected-1)*period;
+        const Tick predicted = anchor+refresh.offset(expected-1);
         const Tick wanted = !previous ? 0 :
-            anchor && predicted > lastSource+period/2 ? predicted : lastSource+expected*period;
+            anchor && predicted > lastSource+period/2 ? predicted : lastSource+refresh.offset(expected);
         const Tick earliest = wanted-period/2;
         // Bound capture waits to less than half a refresh, even when an old
         // notification arrives after its frame has already been consumed.
-        const Tick deadline = wake + std::min(freq/250,freq/(2*hz));
+        const Tick deadline = wake + std::min(freq/250,freq*period/20'000'000);
         Direct3D11CaptureFrame chosen{nullptr};
         Tick selected = lastSource;
         for (int i=0; i<8; ++i) {
@@ -239,7 +271,7 @@ static int run(HWND source, DWORD pid, int initial) {
         if (FAILED(chain->GetFrameStatistics(&stats))) stats = {};
         const auto sync = stats.SyncQPCTime.QuadPart;
         anchor = sync > 0 && stats.SyncRefreshCount == stats.PresentRefreshCount &&
-            std::abs(stamp-sync) < freq*2*count/hz
+            std::abs(stamp-sync) < freq*refresh.offset(2*count)/10'000'000
             ? (sync/freq)*10'000'000LL+(sync%freq)*10'000'000LL/freq : 0;
         if (previous) {
             if (std::printf("%d,%.7f,%.7f,%lld,%d,%u,%u,%u,%u,%lld,%u,%lld,%lld,%u,%lld,%lld\n",rate,double(stamp-start)/freq,
@@ -260,6 +292,7 @@ static int run(HWND source, DWORD pid, int initial) {
 }
 
 int main(int argc,char** argv) {
+    if (argc==2 && !std::strcmp(argv[1],"--signal")) return refreshFor(nullptr).denominator ? 0 : 3;
     if (argc!=4) return 1;
     try {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
