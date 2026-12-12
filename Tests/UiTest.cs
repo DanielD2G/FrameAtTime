@@ -89,7 +89,7 @@ static class UiTest
                     {
                         if (!test) throw new Exception(win.Status.Text + " / " + win.Stats.Text);
                     }
-                    void Capture(string name,Window? target = null)
+                    RenderTargetBitmap Capture(string name,FrameworkElement? target = null)
                     {
                         target ??= win;
                         target.UpdateLayout();
@@ -100,6 +100,7 @@ static class UiTest
                         image.Frames.Add(BitmapFrame.Create(bitmap));
                         using var output = File.Create(Path.Combine(AppContext.BaseDirectory,name + ".png"));
                         image.Save(output);
+                        return bitmap;
                     }
                     void Click(Button b) => b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     if(home)
@@ -108,6 +109,35 @@ static class UiTest
                         await Task.Delay(400);
                         Assert(win.Idle && win.Home.IsVisible && !win.Meter.IsVisible);
                         Capture("home");
+                        ContextMenu? opened=null;
+                        EventManager.RegisterClassHandler(typeof(ContextMenu),ContextMenu.OpenedEvent,
+                            new RoutedEventHandler((sender,_)=>opened=(ContextMenu)sender));
+                        Click(win.Home.Options);
+                        await Task.Delay(180);
+                        var menu=opened ?? throw new Exception("Library menu did not open");
+                        var help=menu.Items.OfType<MenuItem>().Single(i=>Equals(i.Header,"How it works"));
+                        help.RaiseEvent(new System.Windows.Input.MouseEventArgs(
+                            System.Windows.Input.Mouse.PrimaryDevice,Environment.TickCount)
+                            { RoutedEvent=UIElement.MouseEnterEvent });
+                        Assert(help.IsHighlighted);
+                        var snapshot=Capture("home-menu",menu);
+                        // The stock WPF icon column used to cover the first letters of every row.
+                        var row=(MenuItem)menu.Items[0];
+                        var y=(int)row.TranslatePoint(new Point(0,row.ActualHeight/2),menu).Y;
+                        var pixel=new byte[4];
+                        snapshot.CopyPixels(new Int32Rect(10,y,1,1),pixel,4,0);
+                        menu.MaxHeight=150;
+                        menu.UpdateLayout();
+                        help.BringIntoView();
+                        await Task.Delay(100);
+                        Capture("home-menu-short",menu);
+                        var helpY=help.TranslatePoint(new Point(0,0),menu).Y;
+                        Assert(helpY>=0 && helpY+help.ActualHeight<=menu.ActualHeight);
+                        menu.IsOpen=false;
+                        await Task.Delay(100);
+                        if(pixel[3]!=255 || pixel.Take(3).Max()>100)
+                            throw new Exception("Library menu has a light or transparent icon gutter");
+                        Console.WriteLine("Dark menu, highlight and scrolling passed.");
                         win.WindowState=WindowState.Minimized;
                         await Task.Delay(220);
                         Assert(!win.IsVisible && win.Idle);
