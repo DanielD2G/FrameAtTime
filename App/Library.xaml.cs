@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -9,104 +8,69 @@ namespace FrameAtTime;
 
 public partial class Library : UserControl
 {
-    internal bool Adaptive=true;
     internal event Action? GameChanged;
     public Library() => InitializeComponent();
-    internal SavedGame? Selected => (Games.SelectedItem as ListBoxItem)?.Tag as SavedGame;
-    internal GameRun? SelectedRun => (Runs.SelectedItem as ListBoxItem)?.Tag as GameRun;
-    static readonly Brush Muted=new SolidColorBrush(Color.FromRgb(167,178,174));
-    static TextBlock Text(string text,double size,Brush? brush=null) => new() {
-        Text=text,FontSize=size,Foreground=brush??Brushes.WhiteSmoke,TextTrimming=TextTrimming.CharacterEllipsis,
-        VerticalAlignment=VerticalAlignment.Center
-    };
+    internal SavedGame? Selected {get; private set;}
+    internal GameRun? SelectedRun {get; private set;}
+    internal IReadOnlyList<SavedGame> Games {get; private set;}=Array.Empty<SavedGame>();
+    internal int Bytes {get; private set;}
     internal void LoadGames(List<SavedGame> games,int bytes,string? focus=null)
     {
-        focus ??= Selected?.Path;
-        Games.Items.Clear();
-        foreach(var game in games)
-        {
-            var stack=new StackPanel();
-            var title=Text(game.Name,14);
-            title.FontWeight=FontWeights.SemiBold;
-            stack.Children.Add(title);
-            var latest=game.Runs.FirstOrDefault();
-            var caption=Text(latest==null ? "Sin sesiones" :
-                $"{latest.Fps:0.#} FPS   ·   {game.Runs.Count} {(game.Runs.Count==1?"sesión":"sesiones")}",12,Muted);
-            caption.Margin=new Thickness(0,3,0,0);
-            stack.Children.Add(caption);
-            var entry=new DockPanel();
-            entry.Children.Add(new System.Windows.Shapes.Path {
-                Data=(Geometry)FindResource("Game"), Style=(Style)FindResource("Symbol"),
-                Stroke=(Brush)FindResource("ActiveSignal"), Margin=new Thickness(0,0,10,0)
-            });
-            entry.Children.Add(stack);
-            Games.Items.Add(new ListBoxItem {Content=entry,Tag=game,ToolTip=game.Path,Padding=new Thickness(10,10,10,10)});
-        }
-        Storage.Text=$"Historial    {bytes/1024d:0.#} KiB";
-        Storage.ToolTip="Hasta 64 juegos y 12 sesiones por juego. No incluye los CSV exportados.";
-        if(games.Count>0) Games.SelectedIndex=Math.Max(0,games.FindIndex(g=>g.Path.Equals(focus,StringComparison.OrdinalIgnoreCase)));
-        else ShowGame();
+        Games=games;
+        Bytes=bytes;
+        focus??=Selected?.Path;
+        SelectGame(games.Find(g=>g.Path.Equals(focus,StringComparison.OrdinalIgnoreCase))??games.FirstOrDefault());
     }
-
-    void SelectGame(object sender,SelectionChangedEventArgs e) => ShowGame();
-    void ShowGame()
+    internal void SelectGame(SavedGame? game)
     {
-        var game=Selected;
-        LimitBar.Visibility=game==null?Visibility.Collapsed:Visibility.Visible;
+        Selected=game;
+        SelectedRun=null;
+        bool empty=game==null || game.Runs.Count==0;
+        Dashboard.Visibility=empty?Visibility.Collapsed:Visibility.Visible;
+        Empty.Visibility=empty?Visibility.Visible:Visibility.Collapsed;
+        if(!empty) SelectRun(game!.Runs[0]);
         GameChanged?.Invoke();
-        bool noData=game==null || game.Runs.Count==0;
-        GameHeading.Visibility=game==null ? Visibility.Collapsed : Visibility.Visible;
-        Dashboard.Visibility=noData ? Visibility.Collapsed : Visibility.Visible;
-        Empty.Visibility=noData ? Visibility.Visible : Visibility.Collapsed;
-        EmptyTitle.Text=game==null ? "Tu biblioteca" : "Todavía no hay sesiones";
-        EmptyCopy.Text=game==null ? "Añadí el ejecutable del juego para ver los FPS en el HUD y guardar el historial en esta PC." :
-            "Abrí el juego y elegí «Medir FPS» para ver el rendimiento sin limitarlo. Activá el límite para registrar cómo se ajusta.";
-        GetStarted.Content=game==null ? "Añadir juego" : "Importar CSV…";
-        Runs.Items.Clear();
-        if(game==null) return;
-        GameTitle.Text=game.Name;
-        GameTitle.ToolTip=game.Name;
-        RunCount.Text=$"{game.Runs.Count} de 12 guardadas";
-        GamePath.Text=Path.GetFileName(game.Path);
-        GamePath.ToolTip=game.Path;
-        foreach(var session in game.Runs)
-        {
-            var row=new Grid();
-            foreach(double w in new[]{1.15,.9,.8,1.12})
-                row.ColumnDefinitions.Add(new ColumnDefinition {Width=new GridLength(w,GridUnitType.Star)});
-            void Cell(int index,string line,Brush? color=null)
-            {
-                var label=Text(line,13,color);
-                Grid.SetColumn(label,index);
-                row.Children.Add(label);
-            }
-            Cell(0,session.Started.LocalDateTime.ToString("dd MMM  HH:mm"));
-            Cell(1,session.Mode switch {"Imported"=>"Importada","Measured"=>"Medición","Paced"=>"Fijo",_=>session.Mode},Muted);
-            Cell(2,$"{session.Fps:0.#} FPS");
-            Cell(3,session.Target<=0?"—":$"{(session.Decisions.Length>0?"Auto":"Est.")}  {session.Target} FPS",
-                session.Decisions.Length>0?(Brush)FindResource("ActiveSignal"):Muted);
-            Runs.Items.Add(new ListBoxItem {Content=row,Tag=session,ToolTip=$"{session.Started.LocalDateTime:g}   ·   {session.Duration}"});
-        }
-        if(!noData) Runs.SelectedIndex=0;
     }
-
-    void SelectRun(object sender,SelectionChangedEventArgs e)
+    internal void Guide(bool auto,bool history)
     {
-        if(SelectedRun is not { } r) return;
-        ChartTitle.Text=r.Submitted?"FPS enviados · sin datos de pantalla":"FPS en pantalla";
-        Average.Text=r.Fps.ToString("0.00");
-        P99.Text=r.P99>=1000?"≥1,000 ms":$"{r.P99:0.##} ms";
-        AutoTitle.Text=r.Decisions.Length>0?"Último límite Auto":r.Target>0?"Auto sugerido":"Sin estimación";
-        AutoValue.Text=r.Target>0?$"{r.Target} FPS":"—";
-        TimelineLabel.Text=$"{r.Frames:N0} intervalos   ·   {r.Hertz:0.##} Hz   ·   {r.Duration}";
-        Decision.Text=r.Decisions.Length>0 ? "Auto   "+string.Join("  →  ",r.Decisions)+" FPS" :
-            r.Target<=0 ? "La estimación requiere dos segundos de datos y conocer la frecuencia del monitor." :
-            "Estimación de esta sesión. Los límites de FPS activos pueden afectar el resultado.";
-        AutoInfo.ToolTip=Decision.ToolTip=r.Decisions.Length>0 ? "Últimos ocho límites elegidos por Auto." :
-            "Estimación a partir de hasta 120 segundos de datos de entrada.";
+        bool first=Selected==null;
+        Wave.Visibility=first?Visibility.Collapsed:Visibility.Visible;
+        EmptyTitle.Text=first?"¿Qué juego querés limitar?":history?"Todavía no hay sesiones guardadas":
+            auto?"Límite automático":"Límite fijo";
+        EmptyCopy.Text=first?"Seleccioná una ventana abierta o buscá el archivo .exe.":history?
+            "El historial aparecerá cuando termine la medición.":auto?
+            "Elegí el máximo de FPS y pulsá Aplicar. El límite baja en escenas exigentes y vuelve a subir cuando hay margen.":
+            "Escribí los FPS que querés y pulsá Aplicar. Si el juego está cerrado, el límite se activará cuando lo abras.";
+        GetStarted.Visibility=first?Visibility.Visible:Visibility.Collapsed;
+    }
+    void PickSession(object sender,RoutedEventArgs e)
+    {
+        if(Selected is not { } game) return;
+        var menu=MainWindow.Popup(Sessions);
+        foreach(var run in game.Runs)
+        {
+            string kind=run.Mode switch {"Imported"=>"Importada","Measured"=>"Medición","Paced"=>"Fijo",_=>run.Mode};
+            var item=MainWindow.Item(menu,$"{run.Started.LocalDateTime:dd MMM HH:mm}    ·    {kind}    ·    {run.Fps:0.#} FPS",
+                ()=>SelectRun(run),run==SelectedRun?"CheckIcon":null,run.Duration);
+            if(run==SelectedRun) item.Foreground=(Brush)FindResource("ActiveSignal");
+        }
+        menu.IsOpen=true;
+    }
+    internal void SelectRun(GameRun r)
+    {
+        SelectedRun=r;
+        string source=r.Submitted?"Envíos":"Pantalla";
+        ChartTitle.Text=(Selected?.Runs.FirstOrDefault()==r?"Última sesión":"Sesión anterior")+"  ·  "+source;
+        Date.Text=$"{r.Started.LocalDateTime:dd MMM HH:mm}   ·   {r.Duration}";
+        Average.Text=$"{r.Fps:0.#} FPS";
+        P99.Text=r.P99>=1000?"P99 ≥ 1 s":$"P99  {r.P99:0.#} ms";
+        AutoValue.Text=r.Target<=0?"":r.Decisions.Length>0?$"Auto {r.Target} FPS":$"Auto sugiere {r.Target} FPS";
+        AutoValue.ToolTip=r.Decisions.Length>0?"Límites de Auto   "+string.Join(" → ",r.Decisions)+" FPS":
+            "Límite sugerido por Auto según esta sesión";
         Chart.Run=r;
         Chart.InvalidateVisual();
-        Chart.ToolTip=$"{r.Events} muestras omitidas o irregulares. Cada punto resume un intervalo.";
+        Chart.ToolTip=$"{r.Frames:N0} intervalos   ·   {r.Hertz:0.##} Hz   ·   {r.Events} muestras irregulares";
+        Sessions.ToolTip=$"Historial   ·   {Selected?.Runs.Count} de 12 sesiones   ·   {Bytes/1024d:0.#} KiB en total";
     }
 }
 

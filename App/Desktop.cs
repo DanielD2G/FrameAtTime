@@ -39,11 +39,11 @@ public partial class MainWindow
     ContextMenu TrayMenu()
     {
         var menu=new ContextMenu {Placement=PlacementMode.MousePoint};
-        Item(menu,"Abrir biblioteca",()=>Restore(true),"LibraryIcon");
+        Item(menu,HistoryAvailable?"Ver historial":"Abrir Frame At Time",()=>Restore(true),"LibraryIcon");
         if(mode!=Mode.Idle)
         {
-            Item(menu,"Ver sesión",()=>{ Restore(false); OpenMeter(); },"Pulse");
-            if(quickWindow==0) Item(menu,Hud.IsVisible?"Ocultar HUD":"Mostrar HUD",ToggleOverlay,"Screen",HasShortcut?"Ctrl + Alt + F":"Ocupado");
+            if(HistoryAvailable) Item(menu,"Ver en vivo",()=>{ Restore(false); OpenMeter(); },"Pulse");
+            if(quickWindow==0 && mode!=Mode.Waiting) Item(menu,Hud.IsVisible?"Ocultar HUD":"Mostrar HUD",ToggleOverlay,"Screen",HasShortcut?"Ctrl + Alt + F":"Ocupado");
             Item(menu,"Detener sesión",()=>EndOutput("Sesión detenida"),"Power");
         }
         else Switch(menu,"Mostrar HUD en los juegos",meterEnabled,()=>SetMeter(!meterEnabled),"Pulse");
@@ -102,7 +102,7 @@ public partial class MainWindow
         if(trayMenu!=null) trayMenu.IsOpen=false;
         Show();
         if(WindowState==WindowState.Minimized) WindowState=WindowState.Normal;
-        if(home || Home.Visibility==Visibility.Visible) ShowHome();
+        if(home && HistoryAvailable) ShowHome();
         else if(mode==Mode.Clock && child==null) Start(Mode.Clock);
         Activate();
     }

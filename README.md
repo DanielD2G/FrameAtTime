@@ -26,9 +26,16 @@ These graphs replay two Assetto Corsa runs on a 120 Hz display. The steadier run
 
 ## Game library and system tray
 
-![Frame At Time home with five Assetto Corsa sessions](docs/home.png)
+| Assetto Corsa history | Live limit in the Direct3D 11 test |
+| :---: | :---: |
+| ![Latest Assetto Corsa run](docs/home.png) | ![Live meter with the limit applied](docs/session.png) |
 
-Click **Añadir juego** to register the executable that renders the game. When it comes to the foreground, the meter uses Windows Graphics Capture timestamps, even from the tray or while a driver profile is selected. It saves no images or history in preview mode. Windows may show a capture border. Disable preview through **Ajustes y pruebas → Mostrar HUD en los juegos**. Only the primary instance watches for games.
+1. Choose **Añadir juego** and select an open window or the game's .exe. Click the game name to add or switch games later.
+2. Choose **Auto** for an adaptive ceiling or **Fijo** for a fixed target. Enter the FPS and press **Aplicar** or **Enter**. If the game is closed, the app waits for it to open.
+3. **Aplicado** confirms the active limit. Edit the number and press **Aplicar** again to change it, or **Detener** to stop.
+4. The pin keeps the window on top. **HUD** toggles the in-game meter. Both buttons turn green when enabled. **Historial** and **Ver en vivo** switch between saved sessions and live data while pacing continues.
+
+When a registered game comes to the foreground, the meter uses Windows Graphics Capture timestamps, even from the tray or while a driver profile is selected. It saves no images or history in preview mode. Windows may show a capture border. Use **HUD** before applying a limit to turn preview on or off. Only the primary instance watches for games.
 
 | Shortcut | With a registered game in focus |
 | --- | --- |
@@ -41,29 +48,29 @@ Click **Añadir juego** to register the executable that renders the game. When i
 
 ![Controller settings](docs/controller.png)
 
-The game can also receive the same buttons. The library indicates keyboard shortcut conflicts. **Medir FPS** starts a PresentMon session. Windows may ask for permission. **Activar límite** starts window pacing. The HUD and library show which effects the app requested. DLSS, Frame Generation, Reflex and Warp start off. Existing NVIDIA profiles and in-game settings are preserved.
+The game can also receive the same buttons. **☰ → Cómo funciona** shows keyboard shortcut conflicts. **☰ → Medir FPS sin limitar** starts a PresentMon session. Windows may ask for permission. The HUD and library show which effects the app requested. DLSS, Frame Generation, Reflex and Warp start off. Existing NVIDIA profiles and in-game settings are preserved.
 
-Select a session to see its FPS trend, average and 99th percentile frame time. **Último límite Auto** shows the final target and up to eight decisions. **Auto sugerido** replays up to 120 seconds of source rates. Existing caps, incomplete capture data and different displays can change the estimate. **Opciones → Importar CSV de PresentMon** imports v1 captures matching the executable name.
+Choose a session from **Historial** to see its FPS trend, average and 99th percentile frame time. **Auto** shows the final target. Hover to see up to eight decisions. **Auto sugiere** replays up to 120 seconds of source rates. Existing caps, incomplete capture data and different displays can change the estimate. **☰ → Importar historial CSV** imports v1 captures matching the executable name.
 
-**Minimize** and **X** keep active sessions running in the system tray. Click the tray icon to restore the window. Right-click to stop a session or **Salir de Frame At Time** and apply a pending update. Launching the app again brings back the library. Use `--new-window` for an independent session.
+**Minimize** and **X** keep active sessions running in the system tray. Click the tray icon to restore the window. Right-click to stop a session or **Salir de Frame At Time** and apply a pending update. Launching the app again restores the existing window. Use `--new-window` for an independent session.
 
-Local history is limited to **512 KiB**, 64 games and 12 sessions per game. Only compact summaries and up to 64 graph points per session are kept in `%LOCALAPPDATA%\FrameAtTime\history.json`. Full CSV exports are off by default. **Ajustes y pruebas → Guardar CSV en sesiones nuevas** enables separate files until you turn it off or exit. Explicit benchmarks always save a CSV. Exports are outside the history cap.
+Local history is limited to **512 KiB**, 64 games and 12 sessions per game. Only compact summaries and up to 64 graph points per session are kept in `%LOCALAPPDATA%\FrameAtTime\history.json`. Full CSV exports are off by default. **☰ → Guardar CSV en sesiones nuevas** enables separate files until you turn it off or exit. Explicit benchmarks always save a CSV. Exports are outside the history cap.
 
 ## Choose a mode
 
 | Goal | Control | What changes |
 | --- | --- | --- |
-| Try it without a game | **Ajustes y pruebas → Pruebas y herramientas → Prueba de Direct3D 11** | Runs a local moving scene. Change the target while it runs. |
-| Adjust automatically | **Automático → Activar límite** | Paces a visible copy of a selected window. The game keeps rendering independently. |
-| Set a persistent game limit | **Perfil NVIDIA → Guardar perfil** | Saves an NVIDIA driver profile. Restart the game to pick up the setting. |
-| Inspect frame delivery | **Medir FPS** or **Reproducir CSV** | Measures a selected process with PresentMon or replays a capture. |
+| Try it without a game | **☰ → Pruebas y herramientas → Prueba de Direct3D 11** | Runs a local moving scene. Change the target while it runs. |
+| Adjust automatically | **Auto → Aplicar** | Paces a visible copy of a selected window. The game keeps rendering independently. |
+| Set a persistent game limit | **☰ → Perfil NVIDIA → Guardar** | Saves an NVIDIA driver profile. Restart the game to pick up the setting. |
+| Inspect frame delivery | **☰ → Medir FPS sin limitar** or **☰ → Pruebas y herramientas → Reproducir CSV** | Measures a selected process with PresentMon or replays a capture. |
 | Pace a game you develop | [C++ integration](#engine-integration) | Controls the render loop directly before Present. |
 
 ## Install on Windows
 
 Download and run **[FrameAtTime-Setup.exe](https://github.com/DanielD2G/FrameAtTime/releases/latest/download/FrameAtTime-Setup.exe)**. Setup checks for the [.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/en-us/download/dotnet/8.0). The installer is unsigned. Windows may display a publisher warning. [Releases](https://github.com/DanielD2G/FrameAtTime/releases) include SHA-256 checksums.
 
-**Automatic updates** start with the installer. If you use the original 0.1.0 ZIP, close it and run Setup once. Your profiles and captures stay in place. The installed app checks the latest stable GitHub release at launch and every four hours while running normally. It verifies the update package and applies it when you exit from the tray. Use **Ajustes y pruebas → Buscar actualizaciones** to check manually. Preview versions are skipped. The JSON and NUPKG assets are for the updater.
+**Automatic updates** start with the installer. If you use the original 0.1.0 ZIP, close it and run Setup once. Your profiles and captures stay in place. The installed app checks the latest stable GitHub release at launch and every four hours while running normally. It verifies the update package and applies it when you exit from the tray. Use **☰ → Buscar actualizaciones** to check manually. Preview versions are skipped. The JSON and NUPKG assets are for the updater.
 
 The [portable ZIP](https://github.com/DanielD2G/FrameAtTime/releases/latest/download/FrameAtTime-win-x64.zip) uses manual updates. Extract the entire archive and run `FrameAtTime.exe`.
 
@@ -80,7 +87,7 @@ cd FrameAtTime
 .\out\FrameAtTime.exe
 ```
 
-The build runs the deterministic tests. Keep the files in `out` together. A second PC needs the .NET 8 Desktop Runtime x64. Select **Menu → Tests and tools → Local timing test** to try the local CPU clock. Open **Direct3D 11 test** to see the graph respond to a change from 120 to 60 FPS.
+The build runs the deterministic tests. Keep the files in `out` together. A second PC needs the .NET 8 Desktop Runtime x64. Select **☰ → Pruebas y herramientas → Prueba del reloj local** to try the local CPU clock. Open **Prueba de Direct3D 11** to see the graph respond to a change from 120 to 60 FPS.
 
 <p align="center">
   <img src="docs/overlay-change.png" alt="Overlay showing a change from 120 to 60 FPS, with the transition marked in yellow">
@@ -90,9 +97,9 @@ Press **Ctrl + Alt + F** to toggle the overlay. Gray indicates irregular timing 
 
 ## Auto FPS
 
-1. Select the game, choose **Automático**, enter a ceiling and press **Activar límite**. You can arm it before opening a game. Choose **Fijo** for a fixed target.
+1. Select the game, choose **Auto**, enter a ceiling and press **Aplicar**. You can arm it before opening a game. Choose **Fijo** for a fixed target.
 2. Use windowed or borderless SDR. The app paces a captured copy of the window. The game keeps rendering independently. Capture can increase GPU load and latency.
-3. The large number shows game presents when PresentMon is connected. Use **Medir FPS del juego** to request permission if needed. Otherwise **Captura** measures Windows capture arrivals. **Pantalla** shows consecutive display timestamps. When those are missing the gray graph uses measured **Envíos** (submissions). History labels the same fallback if fewer than two valid display intervals or under 10% coverage are available.
+3. The desktop graph shows the paced output. In the screenshot, **Pantalla 60 FPS** means one frame every 16.67 ms on average, while **Captura 120 FPS** is the input. The HUD highlights the input rate. With PresentMon connected, **Juego** shows presentations from the game. Use **☰ → Medir FPS del juego** to request permission if needed. Otherwise **Captura** measures Windows capture arrivals. **Pantalla** shows consecutive display timestamps. When those are missing the gray graph uses measured **Envíos** (submissions). History labels the same fallback if fewer than two valid display intervals or under 10% coverage are available.
 
 | Lower load capacity | Recovery |
 | --- | --- |
@@ -103,7 +110,7 @@ Auto lowers the target after two slow one-second windows and raises it after fou
 ## Profiles, tracking and compatibility
 
 - **NVIDIA profiles** persist after the utility closes. Check whether a profile covers multiple executables. Use **Restaurar límite NVIDIA anterior** to undo the change. **G-SYNC / VRR** shows the detected display state and suggests a cap.
-- **PresentMon** is optional. Run `.\Tests\Get-PresentMon.ps1` to download and verify it. Live process tracking may request elevation. Open **Ajustes y pruebas → Abrir carpeta de capturas** to find the CSV files in `%LOCALAPPDATA%\FrameAtTime\Captures`.
+- **PresentMon** is optional. Run `.\Tests\Get-PresentMon.ps1` to download and verify it. Live process tracking may request elevation. Open **☰ → Abrir carpeta de capturas** to find the CSV files in `%LOCALAPPDATA%\FrameAtTime\Captures`.
 - **RTX Studio** runs DLSS, Reflex and Frame Generation in the included D3D12 scene on supported hardware. Run `.\Tests\Get-Streamline.ps1` before building to include it. Driver overrides require support from the game. [RTX integration and limitations](docs/rtx.md)
 - **Game compatibility** varies. Frame At Time does not inject DLLs into games. Check the game's rules before using capture, overlays or monitoring. Anti-cheat compatibility is unverified.
 
@@ -129,11 +136,11 @@ For adaptive rendering, [AutoPacer.hpp](Native/AutoPacer.hpp) uses work time mea
 To publish, tag a tested commit on `main` and push that tag. Replace the example version with a new one.
 
 ```powershell
-git tag v0.5.0
-git push origin v0.5.0
+git tag v0.6.0
+git push origin v0.6.0
 ```
 
-Tags like `v0.5.0-rc.1` create prereleases. The workflow also accepts `-alpha.1` and `-beta.1`. Only a tag push publishes the installer, portable ZIP, checksums, update manifest and full package. Keep the manifest and package together in the release so installed clients can update.
+Tags like `v0.6.0-rc.1` create prereleases. The workflow also accepts `-alpha.1` and `-beta.1`. Only a tag push publishes the installer, portable ZIP, checksums, update manifest and full package. Keep the manifest and package together in the release so installed clients can update.
 
 ## Testing and license
 

@@ -4,23 +4,28 @@
 
 Frame At Time mide el tiempo entre cuadros, permite guardar límites por juego en perfiles NVIDIA y ajusta automáticamente la salida de una ventana. También incluye un módulo C++ para motores que controlan el renderizado directamente.
 
-![Inicio con cinco sesiones de Assetto Corsa](docs/home.png)
+| Historial de Assetto Corsa | Límite en vivo en la prueba Direct3D 11 |
+| :---: | :---: |
+| ![Última sesión de Assetto Corsa](docs/home.png) | ![Medidor con el límite aplicado](docs/session.png) |
 
 ## Uso
 
 Ejecutá **[FrameAtTime-Setup.exe](https://github.com/DanielD2G/FrameAtTime/releases/latest/download/FrameAtTime-Setup.exe)**. Si usabas el ZIP 0.1.0, cerrá esa copia e instalá la nueva una vez. Se conservan los perfiles y las capturas. El instalador comprueba si tenés [.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/es-es/download/dotnet/8.0). Windows puede advertir que el instalador no tiene firma digital. Podés verificar la suma SHA-256 en [Releases](https://github.com/DanielD2G/FrameAtTime/releases).
 
-**Actualizaciones automáticas.** La versión instalada consulta la última publicación estable al abrir y cada cuatro horas en una sesión normal. Descarga el paquete en segundo plano, verifica su integridad y lo instala cuando elegís salir desde la bandeja. También podés usar **Ajustes y pruebas → Buscar actualizaciones**. Las versiones preliminares quedan excluidas. El [ZIP portátil](https://github.com/DanielD2G/FrameAtTime/releases/latest/download/FrameAtTime-win-x64.zip) se actualiza manualmente.
+**Actualizaciones automáticas.** La versión instalada consulta la última publicación estable al abrir y cada cuatro horas en una sesión normal. Descarga el paquete en segundo plano, verifica su integridad y lo instala cuando elegís salir desde la bandeja. También podés usar **☰ → Buscar actualizaciones**. Las versiones preliminares quedan excluidas. El [ZIP portátil](https://github.com/DanielD2G/FrameAtTime/releases/latest/download/FrameAtTime-win-x64.zip) se actualiza manualmente.
 
-1. Elegí **Añadir juego** y seleccioná el ejecutable que renderiza el juego. Al abrirlo en primer plano, aparece el HUD.
-2. Para ver los FPS sin limitar la salida, usá **Medir FPS**. Para limitar, elegí **Automático** o **Fijo**, escribí el máximo o el objetivo y pulsá **Activar límite**. También podés hacerlo antes de abrir el juego.
-3. Para guardar un límite en el controlador, elegí **Perfil NVIDIA → Guardar perfil** y reiniciá el juego. Ese ajuste persiste aunque cierres la aplicación. Para deshacerlo, elegí **Restaurar límite NVIDIA anterior** o aplicá 0. El respaldo queda en `%LOCALAPPDATA%\FrameAtTime\Profiles`.
+1. Pulsá **Añadir juego** y elegí una ventana abierta o el archivo .exe del juego. Después podés cambiar de juego o añadir otro desde el nombre que aparece debajo de la barra.
+2. Elegí **Auto** para indicar un máximo o **Fijo** para elegir un límite constante. Escribí los FPS y pulsá **Aplicar** o **Enter**. Si el juego está cerrado, la app espera a que lo abras.
+3. **Aplicado** confirma el cambio. Al editar los FPS, el límite anterior sigue activo hasta que vuelvas a pulsar **Aplicar**. Usá **Detener** para desactivarlo.
+4. La chincheta mantiene la ventana encima. **HUD** muestra u oculta el medidor dentro del juego. Los dos botones se ven verdes cuando están activos. Con **Historial** y **Ver en vivo** podés consultar sesiones anteriores mientras la partida sigue en marcha.
+
+Para guardar un límite en el controlador, elegí **☰ → Perfil NVIDIA → Guardar** y reiniciá el juego. Ese ajuste persiste aunque cierres la aplicación. Para deshacerlo, elegí **Restaurar límite NVIDIA anterior** o guardá 0. El respaldo queda en `%LOCALAPPDATA%\FrameAtTime\Profiles`.
 
 La app inicia con **DLSS, Frame Generation, Reflex y Warp apagados**. La biblioteca y el HUD indican el estado de la app. Se respetan las opciones propias del juego y los cambios guardados previamente en NVIDIA. El estudio RTX se abre en modo nativo con generación y Reflex apagados. Pedir generación en la prueba requiere Reflex.
 
 ### Biblioteca e historial
 
-El medidor aparece al poner en primer plano un juego registrado, también desde la bandeja o con el perfil NVIDIA abierto. Usa las marcas de tiempo de Windows Graphics Capture. Los FPS de captura pueden diferir de los FPS renderizados o mostrados. La vista previa no guarda imágenes ni historial. Windows puede mostrar un borde de captura. Podés desactivarla en **Ajustes y pruebas → Mostrar HUD en los juegos** o desde la bandeja. Tu preferencia se conserva.
+El medidor aparece al poner en primer plano un juego registrado, también desde la bandeja o con el perfil NVIDIA abierto. Usa las marcas de tiempo de Windows Graphics Capture. Los FPS de captura pueden diferir de los FPS renderizados o mostrados. La vista previa no guarda imágenes ni historial. Windows puede mostrar un borde de captura. Podés desactivarla en **HUD** antes de aplicar un límite o desde la bandeja. Tu preferencia se conserva.
 
 | Atajo | Con un juego registrado en primer plano |
 | --- | --- |
@@ -33,21 +38,21 @@ El medidor aparece al poner en primer plano un juego registrado, también desde 
 
 ![Controles del HUD](docs/controller.png)
 
-El juego sigue recibiendo los botones. Solo la instancia principal detecta juegos y mandos. La biblioteca informa si una combinación del teclado está ocupada.
+El juego sigue recibiendo los botones. Solo la instancia principal detecta juegos y mandos. **☰ → Cómo funciona** indica si un atajo de teclado está ocupado.
 
-Elegí una sesión para consultar la media y el p99 del tiempo de cuadro. **Último límite Auto** muestra el objetivo final y hasta ocho decisiones. **Auto sugerido** estima un límite con hasta 120 segundos de entrada. Otros límites o una captura incompleta pueden afectar la estimación. **Opciones → Importar CSV de PresentMon** acepta registros v1 del mismo ejecutable y usa el monitor actual.
+En **Historial**, elegí una sesión para ver los FPS medios y el p99 del tiempo de cuadro. **Auto** muestra el último objetivo. Pasá el cursor por encima para ver hasta ocho cambios. **Auto sugiere** estima un límite con hasta 120 segundos de entrada. Otros límites o una captura incompleta pueden afectar la estimación. **☰ → Importar historial CSV** acepta registros v1 del mismo ejecutable y usa el monitor actual.
 
-Minimizar o pulsar la **X** mantiene la sesión activa en la bandeja del sistema. Hacé clic en el icono para volver. Con clic derecho podés detener la sesión o elegir **Salir de Frame At Time** para salir y aplicar una actualización pendiente. Si abrís la app de nuevo, vuelve la biblioteca. Usá `--new-window` para otra sesión independiente.
+Minimizar o pulsar la **X** mantiene la sesión activa en la bandeja del sistema. Hacé clic en el icono para volver. Con clic derecho podés detener la sesión o elegir **Salir de Frame At Time** para salir y aplicar una actualización pendiente. Si volvés a abrir la app, reaparece la ventana existente. Usá `--new-window` para otra sesión independiente.
 
-El historial guarda hasta 64 juegos, 12 sesiones por juego y 64 puntos por curva en `%LOCALAPPDATA%\FrameAtTime\history.json`, con un máximo de **512 KiB**. Se conservan las sesiones más recientes. Los CSV completos son opcionales y quedan fuera del límite. Activá **Ajustes y pruebas → Guardar CSV en sesiones nuevas** antes de medir si querés guardar el detalle. Al salir se desactiva. Los benchmarks de 30 segundos siempre guardan un CSV.
+El historial guarda hasta 64 juegos, 12 sesiones por juego y 64 puntos por curva en `%LOCALAPPDATA%\FrameAtTime\history.json`, con un máximo de **512 KiB**. Se conservan las sesiones más recientes. Los CSV completos son opcionales y quedan fuera del límite. Activá **☰ → Guardar CSV en sesiones nuevas** antes de medir si querés guardar el detalle. Al salir se desactiva. Los benchmarks de 30 segundos siempre guardan un CSV.
 
 ### Cadencia fija para juegos NVIDIA
 
 En una pantalla de 120 Hz, elegí 120, 60, 40 o 30 FPS para pedir uno, dos, tres o cuatro refrescos por imagen. En modos fraccionarios se usa la frecuencia real dividida por el número de refrescos. La confirmación indica el valor solicitado.
 
-1. Seleccioná el ejecutable del juego y escribí los FPS. Abrí el menú y elegí **Sincronizar con frecuencia fija…**. Si hay varias pantallas, elegí la que va a usar el juego. La pantalla determina el cálculo del intervalo. El cambio afecta al perfil completo.
+1. Seleccioná el juego, abrí **☰ → Perfil NVIDIA** y escribí los FPS. Volvé al menú y elegí **Sincronizar con frecuencia fija…**. Si hay varias pantallas, elegí la que va a usar el juego. La pantalla determina el cálculo del intervalo. El cambio afecta al perfil completo.
 2. Confirmá y reiniciá el juego en pantalla completa con V-Sync activado dentro del juego y su propio limitador apagado. El perfil solicita [V-Sync y frecuencia fija](https://github.com/NVIDIA/nvapi/blob/51e5aae4bc40c3ccd3fb7d4dfd94256e7bfc496e/NvApiDriverSettings.h), dejando inactivo el temporizador de FPS. Puede aumentar bastante la latencia. El juego o el controlador pueden ignorar la solicitud.
-3. **Ctrl + Alt + F** abre el seguimiento de pantalla para un perfil fijo. El menú **Medir toda la pantalla · NVIDIA** también permite iniciarlo con otros perfiles. **Apply** vuelve al límite convencional y restablece las preferencias de V-Sync y VRR anteriores. Aplicar 0 restaura también el límite original.
+3. **Ctrl + Alt + F** abre el seguimiento de pantalla para un perfil fijo. El menú **Medir toda la pantalla · NVIDIA** también permite iniciarlo con otros perfiles. **Guardar** vuelve al límite convencional y restablece las preferencias de V-Sync y VRR anteriores. Aplicar 0 restaura también el límite original.
 
 En Assetto Corsa a 60 FPS, el error p99 de los intervalos mostrados pasó de 3,819 a 0,043 ms. La mediana de espera desde Present hasta la visualización pasó de 0,81 a 64,42 ms. A 30 FPS hubo una pasada con cuatro refrescos por imagen en todo el tramo y otra con 16 intervalos irregulares. Ver [mediciones y método](docs/mediciones.md). No se comprobó variación nula en milisegundos.
 
@@ -59,7 +64,7 @@ El gráfico empieza **gris**. Pasa a **verde** con al menos 30 intervalos seguid
 
 ### Auto FPS
 
-Con **Automático** elegís el máximo. Si fijás 90 FPS y una escena sostiene 80, el objetivo puede bajar a 80 y recuperar 90 al volver a tener margen. El campo editable conserva el máximo. Para pasar a **Fijo** durante la partida, usá el menú del HUD o el selector de la sesión. **Detener** cierra la salida.
+Con **Auto** elegís el máximo. Si fijás 90 FPS y una escena sostiene 80, el objetivo puede bajar a 80 y recuperar 90 al volver a tener margen. El campo editable conserva el máximo. Para pasar a **Fijo** durante la partida, usá el menú del HUD o **Fijo → Aplicar** en la ventana principal. **Detener** cierra la salida.
 
 El controlador evalúa ventanas de un segundo. Espera dos ventanas de caída y cuatro de recuperación. Toma los dos valores centrales para subir y espera más si una subida falla. El mínimo es 20 FPS. Se pueden elegir valores enteros hasta la frecuencia nominal del monitor. Para uno a cuatro refrescos por cuadro usa DXGI. En las tasas intermedias programa los envíos con el reloj de alta resolución. En un monitor fijo de 120 Hz, 80 FPS alternan duraciones de pantalla distintas.
 
@@ -67,7 +72,7 @@ El controlador evalúa ventanas de un segundo. Espera dos ventanas de caída y c
 | --- | --- |
 | ![Captura a 80 FPS](docs/auto-low.png) | ![Recuperación a 90 FPS](docs/auto-high.png) |
 
-El HUD indica la fuente. **Juego · PresentMon** mide las presentaciones del proceso y tiene prioridad. Si Windows requiere permiso, usá **Medir FPS del juego** desde la sesión. **Captura · Windows** mide cuadros entregados por Windows Graphics Capture, que puede agruparlos. **Pantalla** corresponde a intervalos de visualización disponibles. Si faltan, el gráfico gris muestra **Envíos** medidos. El resumen usa envíos cuando hay menos de dos tiempos de pantalla o cubren menos del 10 % de los cuadros. Los intervalos de pantalla y de envío se calculan por separado. El historial conserva una sola serie e identifica su fuente.
+El gráfico de la ventana muestra la salida. En la captura del inicio de esta guía, **Pantalla 60 FPS** equivale a un cuadro cada 16,67 ms en promedio y **Captura 120 FPS** indica la entrada. El HUD destaca la entrada e indica la fuente. **Juego · PresentMon** mide las presentaciones del proceso y tiene prioridad. Si Windows requiere permiso, usá **☰ → Medir FPS del juego** desde la sesión. **Captura · Windows** mide cuadros entregados por Windows Graphics Capture, que puede agruparlos. **Pantalla** corresponde a intervalos de visualización disponibles. Si faltan, el gráfico gris muestra **Envíos** medidos. El resumen usa envíos cuando hay menos de dos tiempos de pantalla o cubren menos del 10 % de los cuadros. Los intervalos de pantalla y de envío se calculan por separado. El historial conserva una sola serie e identifica su fuente.
 
 La prueba de la escena Direct3D 11 en Windows con una RTX 5080 a 330 Hz registró el cambio 90 → 80 → 90, tanto con intervalos del renderizador como con la captura de Windows. En esta configuración DXGI no entregó una serie de tiempos de pantalla válida. A 330 Hz, las cifras de salida corresponden a los envíos de la app. En otra prueba a 120 Hz, DXGI sí registró intervalos de pantalla. Las capturas de arriba muestran el promedio y la variación que produce una frecuencia fija con objetivos de 80 y 90 FPS. El CSV incluye `captured` y `auto_input_fps` (0 al iniciar, −1 en manual).
 
@@ -91,12 +96,12 @@ Frame At Time no inyecta DLL, no modifica archivos del juego y no clasifica la p
 
 ![Overlay de Frame At Time](docs/overlay.png)
 
-- **Medir FPS** abre una sesión PresentMon del proceso. Windows puede pedir permiso. El HUD promedia hasta 30 intervalos y el p99 usa hasta 180. El gráfico identifica los envíos cuando faltan datos de pantalla.
+- **☰ → Medir FPS sin limitar** abre una sesión PresentMon del proceso. Windows puede pedir permiso. El HUD promedia hasta 30 intervalos y el p99 usa hasta 180. El gráfico identifica los envíos cuando faltan datos de pantalla.
 - **Prueba de 30 segundos** deja cinco segundos para volver al juego. Al terminar, el HUD muestra el resultado. **Abrir carpeta de capturas** abre `%LOCALAPPDATA%\FrameAtTime\Captures`. [Definiciones de PresentMon](https://github.com/GameTechDev/PresentMon/blob/main/README-ConsoleApplication.md).
 - El seguimiento de pantalla consulta [NVAPI](https://github.com/NVIDIA/nvapi/blob/51e5aae4bc40c3ccd3fb7d4dfd94256e7bfc496e/nvapi.h) sin UAC. Incluye el escritorio y otras aplicaciones. El HUD indica el peor error desde el inicio o el último cambio de objetivo, los recuentos de refrescos incorrectos (`off`) en modo fijo y las discontinuidades de muestreo (`gaps`). Sin objetivo muestra el máximo reciente. Se conserva el CSV al cambiar el perfil desde la misma pantalla. Se convierten las marcas de tiempo usando la frecuencia de QPC, verificada en este equipo a 10 MHz. El encabezado de NVIDIA no especifica la unidad para todos los controladores.
 - Es una ventana externa transparente. El modo de pantalla completa exclusiva puede ocultarla y el compositor puede cambiar el modo de presentación. Las pruebas locales miden llamadas de CPU. El seguimiento externo necesita [permisos ETW](https://learn.microsoft.com/windows/win32/api/evntrace/nf-evntrace-starttracew). El auxiliar de captura solicita UAC cuando el usuario no tiene permisos para controlar sesiones ETW y ejecuta la versión verificada de Intel PresentMon con el PID elegido. Se usa la primera cadena con datos válidos.
 
-**Replay CSV** reproduce el primer flujo del archivo respetando sus tiempos originales. Escribí los FPS en el campo antes de abrir el menú para usarlos como referencia de color. La reproducción no aplica límites. Volvé a una prueba o seleccioná un juego para salir. Una línea amarilla marca el cambio de objetivo mientras quedan datos anteriores a la vista.
+**☰ → Pruebas y herramientas → Reproducir CSV** reproduce el primer flujo del archivo respetando sus tiempos originales. Escribí los FPS en el campo antes de abrir el menú para usarlos como referencia de color. La reproducción no aplica límites. Volvé a una prueba o seleccioná un juego para salir. Una línea amarilla marca el cambio de objetivo mientras quedan datos anteriores a la vista.
 
 ![Cambio de 120 a 60 FPS](docs/overlay-change.png)
 
@@ -104,7 +109,7 @@ Frame At Time no inyecta DLL, no modifica archivos del juego y no clasifica la p
 
 ![Estado de VRR](docs/sync.png)
 
-**G-SYNC / VRR** consulta cada segundo las pantallas activas y la [información VRR de NVIDIA](https://github.com/NVIDIA/nvapi/blob/51e5aae4bc40c3ccd3fb7d4dfd94256e7bfc496e/nvapi.h). Pulsá el nombre para cambiar de pantalla. Que el panel esté en modo VRR no prueba que el juego lo esté usando. El botón VRR sugiere 3 FPS debajo de la frecuencia redondeada. Es un margen práctico editable. **Half** sugiere la mitad de la frecuencia. Usá **Apply** para guardar el límite. La utilidad no cambia la configuración global de G-SYNC. [Activación desde NVIDIA](https://www.nvidia.com/content/Control-Panel-Help/vLatest/en-us/mergedProjects/Display/To_use_variable_refresh_rates.htm).
+**G-SYNC / VRR** consulta cada segundo las pantallas activas y la [información VRR de NVIDIA](https://github.com/NVIDIA/nvapi/blob/51e5aae4bc40c3ccd3fb7d4dfd94256e7bfc496e/nvapi.h). Pulsá el nombre para cambiar de pantalla. Que el panel esté en modo VRR no prueba que el juego lo esté usando. El botón VRR sugiere 3 FPS debajo de la frecuencia redondeada. Es un margen práctico editable. **Half** sugiere la mitad de la frecuencia. Usá **Aplicar** para limitar la ventana o **Guardar** si estás en el perfil NVIDIA. La utilidad no cambia la configuración global de G-SYNC. [Activación desde NVIDIA](https://www.nvidia.com/content/Control-Panel-Help/vLatest/en-us/mergedProjects/Display/To_use_variable_refresh_rates.htm).
 
 ### DLSS y generación de cuadros en juegos compatibles
 
@@ -191,7 +196,7 @@ Con `-Driver` se modifica temporalmente sólo el perfil de `FrameAtTime.Probe.ex
 
 [GitHub Actions](.github/workflows/windows.yml) compila para Windows x64, ejecuta las pruebas deterministas y verifica el ZIP en cada pull request, actualización de `main` o ejecución manual. Las pruebas gráficas se realizan por separado en un equipo con GPU.
 
-Para publicar una versión, elegí un commit probado en `main`, creá una etiqueta nueva con `git tag v0.5.0` y subila con `git push origin v0.5.0`. Reemplazá el ejemplo por la versión que corresponda. Las etiquetas con sufijo `-alpha.1`, `-beta.1` o `-rc.1` generan versiones preliminares. Al subir la etiqueta se publican el instalador, el ZIP, sus sumas SHA-256 y los archivos JSON y NUPKG que usa [Velopack](docs/Velopack-LICENSE.txt) para actualizar.
+Para publicar una versión, elegí un commit probado en `main`, creá una etiqueta nueva con `git tag v0.6.0` y subila con `git push origin v0.6.0`. Reemplazá el ejemplo por la versión que corresponda. Las etiquetas con sufijo `-alpha.1`, `-beta.1` o `-rc.1` generan versiones preliminares. Al subir la etiqueta se publican el instalador, el ZIP, sus sumas SHA-256 y los archivos JSON y NUPKG que usa [Velopack](docs/Velopack-LICENSE.txt) para actualizar.
 
 ### Sesiones independientes de análisis
 

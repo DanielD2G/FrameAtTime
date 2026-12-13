@@ -26,7 +26,7 @@ public partial class MainWindow
     nint lastWindow, muted, quickWindow;
     int lastPid;
     long retryAt;
-    bool quickHidden;
+    bool quickHidden,previewing;
     Process? meterChild;
     ConcurrentQueue<double> arrivals=new();
     internal bool Watching => meterChild!=null;
@@ -65,6 +65,7 @@ public partial class MainWindow
             if(enabled) File.Delete(DisableFile);
             else { Directory.CreateDirectory(Path.GetDirectoryName(DisableFile)!); File.WriteAllText(DisableFile,""); }
             meterEnabled=enabled;
+            RefreshHud();
             if(!enabled) StopMeter();
             muted=lastWindow=0;
         }
@@ -124,6 +125,20 @@ public partial class MainWindow
                 if(long.TryParse(e.Data,out long ticks) && ticks>0 && queue.Count<2048) queue.Enqueue(ticks/10000d);
             };
             meterChild.BeginOutputReadLine();
+            // A pinned app follows the same registered window as the HUD.
+            // History stays separate from the live samples.
+            if(Idle)
+            {
+                if(Home.Selected?.Path.Equals(path,StringComparison.OrdinalIgnoreCase)!=true &&
+                    Home.Games.FirstOrDefault(g=>g.Path.Equals(path,StringComparison.OrdinalIgnoreCase)) is { } activeGame)
+                    Home.SelectGame(activeGame);
+                FollowDisplay(window);
+                Plot.Target=0;
+                Plot.Reset("Esperando cuadros del juego…");
+                Stats.Text="Midiendo la ventana…";
+                Stats.ToolTip="FPS de captura de Windows";
+                previewing=true;
+            }
             Hud.Reset(Path.GetFileNameWithoutExtension(path),0,false);
             Hud.Clear("Esperando cuadros de la ventana");
             Hud.Effects.Text=EffectsFor(path);
@@ -141,7 +156,7 @@ public partial class MainWindow
         {
             StopMeter();
             muted=window;
-            Home.Notice.Text=ex.Message;
+            Notice.Text=ex.Message;
         }
     }
 
@@ -164,27 +179,52 @@ public partial class MainWindow
             if(GetForegroundWindow()==lastWindow && meterChild.HasExited && meterChild.ExitCode!=0)
             {
                 muted=lastWindow;
-                Home.Notice.Text="Captura no disponible. Probá Medir FPS.";
+                Notice.Text="Captura no disponible. Probá Medir FPS.";
             }
             StopMeter();
             return;
+        }
+        if(previewing && Idle && IsVisible && !Meter.IsVisible)
+        {
+            Meter.Visibility=Visibility.Visible;
+            Home.Visibility=Visibility.Collapsed;
         }
         while(arrivals.TryDequeue(out double interval))
         {
             lastSample=Environment.TickCount64;
             Hud.Add(new Sample(0,interval));
+            if(previewing) Plot.Add(interval);
         }
-        if(Environment.TickCount64-lastSample>3000 && Hud.Plot.Mean!=null) Hud.Clear("Esperando cuadros del juego");
+        if(Environment.TickCount64-lastSample>3000 && Hud.Plot.Mean!=null)
+        {
+            Hud.Clear("Esperando cuadros del juego");
+            if(previewing)
+            {
+                Plot.Reset("Probá el modo ventana o sin bordes.");
+                Stats.Text="Sin muestras recientes";
+            }
+        }
+        if(previewing && IsVisible && Plot.Mean is double ms)
+        {
+            Stats.Text=$"{1000/ms:0.#} FPS    ·    {ms:0.00} ms    ·    Captura";
+            Plot.InvalidateVisual();
+        }
         Hud.UpdateStats();
         if(Hud.Plot.Mean!=null) Hud.DataSource.Text="Captura · Windows";
         else if(Environment.TickCount64-lastSample>3000) Hud.DataSource.Text="Sin captura · probá modo ventana";
-        Hud.Detail.Text=(limitKey?"Ctrl + Alt + L   Limitar":"Atajo ocupado")+"     ·     L3 + R3 + X   Ajustes";
+        Hud.Detail.Text=limitKey?"Ctrl + Alt + L   Limitar     ·     L3 + R3 + X   Ajustes":"L3 + R3 + X   Ajustes";
     }
 
     void StopMeter()
     {
         if(meterChild is not { } p) return;
         meterChild=null;
+        if(previewing)
+        {
+            previewing=false;
+            Meter.Visibility=Visibility.Collapsed;
+            Home.Visibility=Visibility.Visible;
+        }
         Hud.Hide();
         if(PreviewAvailable) timer.Stop();
         try
@@ -218,9 +258,10 @@ public partial class MainWindow
             var preset=SelectedLimit(path);
             StartOutput(path,pid,preset.cap,auto:preset.auto,preferred:window);
             quickWindow=window;
+            quickHidden=!meterEnabled;
             RefreshControls();
             PlaceHud(window);
         }
-        catch(Exception ex) { Home.Notice.Text=ex.Message; }
+        catch(Exception ex) { Notice.Text=ex.Message; }
     }
 }

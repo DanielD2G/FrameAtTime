@@ -56,7 +56,7 @@ public partial class MainWindow : Window
             hwnd = new WindowInteropHelper(this).Handle;
             limitKey=Overlay.RegisterHotKey(hwnd,LimitId,0x4003,0x4C);
             HasShortcut = Overlay.RegisterHotKey(hwnd, OverlayId, 0x4003, 0x46);
-            if (!HasShortcut) Hud.Shortcut.Text = "L3 + R3 + X";
+            if (!HasShortcut) Hud.Shortcut.Text = "HUD";
             HwndSource.FromHwnd(hwnd).AddHook(HandleKey);
         };
         Loaded += (_,_) => ShowHome();
@@ -76,8 +76,7 @@ public partial class MainWindow : Window
         if(message==0x00A5 && wParam==2) // Non-client right click in the custom title bar.
         {
             handled=true;
-            var anchor=Home.IsVisible?Home.Options:MeterOptions;
-            Menu(anchor,new RoutedEventArgs());
+            Menu(MeterOptions,new RoutedEventArgs());
         }
         if (message == 0x0312 && wParam == LimitId) { handled=true; LimitShortcut(); }
         if (message == 0x0312 && wParam == OverlayId) { handled = true; ToggleOverlay(); }
@@ -121,37 +120,47 @@ public partial class MainWindow : Window
     void TogglePin(object sender, RoutedEventArgs e)
     {
         Topmost = !Topmost;
-        Pin.Content=Topmost?"Soltar":"Fijar";
-        Pin.Background = (Brush)FindResource(Topmost?"Tint":"Surface");
-        Pin.Foreground = (Brush)FindResource(Topmost?"ActiveSignal":"Ink");
-        Pin.BorderBrush = (Brush)FindResource(Topmost?"ActiveSignal":"BorderBrush");
+        MarkTool(Pin,Topmost);
+        Pin.ToolTip=Topmost?"Dejar de fijar la ventana":"Mantener la ventana encima";
     }
     void SelectTarget(object sender, KeyboardFocusChangedEventArgs e) => Target.SelectAll();
     void TargetKey(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Enter) Apply(sender,e);
-        if (e.Key == Key.Escape) { Target.Text = (automatic?limitCeiling:fps).ToString(); Keyboard.ClearFocus(); }
+        if (e.Key == Key.Enter && ApplyButton.IsEnabled) { e.Handled=true; Apply(sender,e); }
+        if (e.Key == Key.Escape)
+        {
+            Target.Text=(Idle?defaultCap:mode==Mode.Output?limitCeiling:fps).ToString();
+            if(mode==Mode.Output) PickMode(automatic);
+            Keyboard.ClearFocus();
+        }
     }
     void Apply(object sender, RoutedEventArgs e)
     {
         if (!int.TryParse(Target.Text, NumberStyles.None, CultureInfo.InvariantCulture, out int n)
             || ((n < 20 || n > 1000) && !(mode == Mode.Profile && n == 0 && managed)))
         {
-            Status.Text = "Elegí entre 20 y 1000 FPS" + (mode == Mode.Profile && managed ? " o 0 para restaurar." : ".");
+            Notice.Text = "Elegí entre 20 y 1000 FPS" + (mode == Mode.Profile && managed ? " o 0 para restaurar." : ".");
             Target.Focus();
             Target.SelectAll();
             return;
         }
         Keyboard.ClearFocus();
+        if(Idle) { StartSelected(n); return; }
+        if(mode==Mode.Tracking)
+        {
+            try { StartOutput(exe,processId,n,auto:draftAuto); }
+            catch(Exception ex) { Error(ex); }
+            return;
+        }
         if (mode == Mode.Output)
         {
             if (!outputDisplay!.Supports(n,windowWarp))
             {
-                Status.Text = windowWarp?$"Supported FPS: {outputDisplay.FixedRates()}":$"Elegí entre 20 y {outputDisplay.Maximum} FPS.";
+                Notice.Text = windowWarp?$"FPS válidos · {outputDisplay.FixedRates()}":$"Elegí entre 20 y {outputDisplay.Maximum} FPS.";
                 return;
             }
-            try { ChangeLimit(n,automatic); }
-            catch (IOException ex) { Status.Text=ex.Message; }
+            try { ChangeLimit(n,!windowWarp && draftAuto); }
+            catch (IOException ex) { Notice.Text=ex.Message; }
             return;
         }
         if (mode == Mode.Profile)
@@ -209,12 +218,9 @@ public partial class MainWindow : Window
     void Menu(object sender, RoutedEventArgs e)
     {
         var m = Popup(sender);
-        if (Meter.IsVisible) Item(m,"Biblioteca",()=>ShowHome(),"LibraryIcon");
-        if(mode==Mode.Output && trace==null) Item(m,"Medir FPS del juego (PresentMon)",()=>LinkGameTelemetry(true),"Pulse");
-        if (mode == Mode.Output) Item(m,"Detener límite",()=>EndOutput("Output stopped"));
-        if (mode==Mode.Tracking) Item(m,"Detener medición",()=>EndOutput("Medición detenida"));
-        if(mode!=Mode.Idle && quickWindow==0) Item(m,Hud.IsVisible?"Ocultar HUD":"Mostrar HUD",ToggleOverlay,"Screen",HasShortcut?"Ctrl + Alt + F":"Ocupado");
-        Switch(m,"Mostrar HUD en los juegos",meterEnabled,()=>SetMeter(!meterEnabled),"Pulse");
+        if(Idle && Home.Selected is { } selected) GameOptions(m,selected);
+        if(mode==Mode.Output && trace==null) Item(m,"Medir FPS del juego",()=>LinkGameTelemetry(true),"Pulse","PresentMon");
+        if(!Idle) Switch(m,"Mostrar HUD al abrir un juego",meterEnabled,()=>SetMeter(!meterEnabled),"Pulse");
         Switch(m,"Guardar CSV en sesiones nuevas",saveCsv,()=>saveCsv=!saveCsv,"FileIcon");
         Item(m, "Abrir carpeta de capturas", () =>
         {
@@ -228,7 +234,7 @@ public partial class MainWindow : Window
             if (settings.ShowDialog() == true && settings.Selection is int rate)
             {
                 Target.Text = rate.ToString();
-                if(Idle) { pendingRate=rate; Home.Notice.Text=$"{rate} FPS selected. Pick a game profile to apply it."; }
+                if(Idle) { pendingRate=rate; Notice.Text=$"Pulsá Aplicar para usar {rate} FPS."; }
             }
         },"Screen");
         if (mode == Mode.Profile)
@@ -249,7 +255,7 @@ public partial class MainWindow : Window
             if (panel == null) Item(m,"Medir toda la pantalla · NVIDIA",StartPanel);
             else Item(m,"Detener medición de pantalla", () => SelectProfile(exe,processId));
         }
-        Item(m,"Abrir perfil de otro ejecutable…",Browse,"Game");
+        if(mode==Mode.Profile || Idle && Home.Selected==null) Item(m,"Abrir perfil NVIDIA…",Browse,"Game");
         int.TryParse(Target.Text, out int reference);
         if (reference is <20 or >1000) reference = 0;
         if (mode == Mode.Profile && managed)
@@ -280,7 +286,10 @@ public partial class MainWindow : Window
         Item(m,"Pruebas y herramientas",()=>ToolsMenu((Button)sender,reference),"Sliders","›");
         if (updates != null) Item(m, updates.Label, CheckUpdates,"Download");
         Item(m,"Cómo funciona",()=>Prompt.Info(this,"Cómo funciona",
-            "Añadí el ejecutable del juego. El HUD indica si mide los FPS del juego, de la captura de Windows o de los envíos de la app.\n\nCtrl + Alt + F muestra el HUD. Ctrl + Alt + L alterna el límite. Con mando, presioná L3 + R3 + X y usá la cruceta. A aplica y B cancela.\n\nAuto ajusta una copia de la ventana en SDR y puede sumar latencia. El perfil NVIDIA es independiente y requiere reiniciar el juego. Usá la captura donde esté permitida."),"HelpIcon");
+            "Añadí el ejecutable del juego. El HUD indica si mide los FPS del juego, de la captura de Windows o de los envíos de la app.\n\n"+
+            (HasShortcut?"Ctrl + Alt + F muestra el HUD. ":"Ctrl + Alt + F está ocupado. ")+
+            (limitKey?"Ctrl + Alt + L alterna el límite. ":"Ctrl + Alt + L está ocupado. ")+
+            "Con mando, presioná L3 + R3 + X y usá la cruceta. A aplica y B cancela.\n\nAuto ajusta una copia de la ventana en SDR y puede sumar latencia. El perfil NVIDIA es independiente y requiere reiniciar el juego. Usá la captura donde esté permitida."),"HelpIcon");
         if(tray!=null) Item(m,updates?.Pending==true?"Salir y actualizar":"Salir de Frame At Time",Quit,"Power");
         m.IsOpen=true;
     }
@@ -375,15 +384,14 @@ public partial class MainWindow : Window
         Hud.Reset(Path.GetFileNameWithoutExtension(path),fps,true);
         Hud.Effects.Text=EffectsFor(path);
         PlaceHud(window);
-        Hud.Show();
+        if(meterEnabled) Hud.Show(); else Hud.Hide();
         LinkGameTelemetry(false);
         outputName = Path.GetFileName(path);
-        Status.Text = (windowWarp?"Window Warp · ":"Límite fijo · ")+outputName;
+        Status.Text = outputName;
         AutoState(auto);
-        if(!windowWarp) RememberLimit(rate,auto);
+        RememberLimit(rate,auto);
         RefreshControls();
-        if (auto) ShowAuto(null);
-        Status.ToolTip = "Apply changes output only. Δ is the difference between the longest and shortest measured DXGI intervals at this rate.";
+        Status.ToolTip = path;
         Stats.Text = "Iniciando captura de ventana…";
         Stats.ToolTip = saveCsv?file:"Compact history only";
     }
@@ -459,8 +467,8 @@ public partial class MainWindow : Window
         Status.Text = message;
         Status.ToolTip = message;
         Hud.Hide();
-        ShowHome();
-        Home.Notice.Text=message;
+        ShowHome(registered.Contains(exe)?exe:null);
+        Notice.Text=message;
     }
 
     void SyncProfile()
@@ -528,7 +536,7 @@ public partial class MainWindow : Window
     }
     void AddWindows(ContextMenu m,Action<string,int> select)
     {
-        var available = new List<(string file,int id)>();
+        var available = new List<(string file,string title,int id)>();
         foreach (var p in Process.GetProcesses())
         {
             using (p)
@@ -537,18 +545,18 @@ public partial class MainWindow : Window
                 {
                     if (p.Id == Environment.ProcessId || p.MainWindowHandle == IntPtr.Zero ||
                         p.ProcessName.Equals("FrameAtTime.Probe",StringComparison.OrdinalIgnoreCase)) continue;
-                    available.Add((p.ProcessName + ".exe",p.Id));
+                    available.Add((p.ProcessName + ".exe",p.MainWindowTitle.Trim(),p.Id));
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
             }
         }
-        if(available.Count>0) m.Items.Add(new Separator());
+        if(available.Count>0 && m.Items.Count>0) m.Items.Add(new Separator());
         foreach (var entry in available.OrderBy(v=>v.file))
-            Item(m,entry.file, () =>
+            Item(m,string.IsNullOrEmpty(entry.title)?entry.file:entry.title, () =>
             {
                 try { select(ExecutablePath.ForPid(entry.id), entry.id); }
                 catch (System.ComponentModel.Win32Exception ex) { Error(ex); }
-            },"Screen",entry.id.ToString());
+            },"Screen",entry.file).ToolTip=$"{entry.file} · PID {entry.id}";
     }
     void Browse()
     {
@@ -597,7 +605,7 @@ public partial class MainWindow : Window
             Stats.Text = cadence.HasValue ? $"Fixed · {cadence.Value.divisor} refreshes per frame  |  {fps} FPS target" :
                 $"Límite guardado   ·   {limit}   ·   Controlador NVIDIA";
             Plot.Reset(cadence.HasValue ? "Restart in fullscreen with V-Sync enabled.\nApply switches back to a timer cap." :
-                result == null ? "Guardá un límite y reiniciá el juego.\nPara cambiar los FPS sin reiniciar,\nusá Activar límite en la biblioteca." :
+                result == null ? "Guardá el perfil y reiniciá el juego.\nPara ajustar los FPS en vivo, volvé al inicio\ny pulsá Aplicar." :
                 result + " · Reiniciá el juego para aplicarlo.");
         }
         catch (DllNotFoundException) { Error(new NotSupportedException("NVIDIA driver required for external limits.")); }
@@ -681,6 +689,7 @@ public partial class MainWindow : Window
             using var measuredGame=Process.GetProcessById(processId);
             PlaceHud(measuredGame.MainWindowHandle);
             Hud.Effects.Text=EffectsFor(exe);
+            RefreshControls();
             Hud.Clear(benchmark ? "Return to the game · 5 s" : "Esperando tiempos de pantalla");
             Hud.Show();
             Plot.Reset("Esperando a PresentMon…");
@@ -903,6 +912,7 @@ public partial class MainWindow : Window
             if (Environment.TickCount64 - lastSample > 3000 && (Plot.Mean != null || Hud.Rate.Text!="— FPS"))
             {
                 Plot.Reset("Esperando cuadros…");
+                InputRate.Text="";
                 Stats.Text = "Sin muestras recientes";
                 Hud.Clear("Esperando cuadros");
             }
@@ -911,27 +921,31 @@ public partial class MainWindow : Window
         lastSample = Environment.TickCount64;
         if (outputStats is { } output)
         {
-            if (automatic) ShowAuto(gameFps.Current??output.CaptureRate);
+            if (automatic) ShowAuto();
             Plot.InvalidateVisual();
             Hud.UpdateStats();
             var spread = output.SpreadUs is double us ? (us < 1000
                 ? FormattableString.Invariant($"Δ {us:F1} µs")
                 : FormattableString.Invariant($"Δ {us/1000:F3} ms")) : "Δ —";
-            Stats.Text = Plot.Mean is double dt && !Plot.Submissions
-                ? FormattableString.Invariant($"{1000/dt:F2} FPS  |  {dt:F4} ms  |  {spread}")
-                : $"Envíos {output.SubmittedFps:0.0} FPS   ·   Sin tiempos de pantalla";
-            Hud.OutputReading(gameFps.Current,output.CaptureRate,automatic,fps,windowWarp);
-            var measuredInput=gameFps.Current??output.CaptureRate;
-            if(measuredInput.HasValue)
-                Stats.Text=$"{(gameFps.Current.HasValue?"Juego":"Captura")} {measuredInput:0.0} FPS    ·    {(Plot.Mean is double msOut?$"{(Plot.Submissions?"Envíos":"Pantalla")} {1000/msOut:0.0}":$"Envíos {output.SubmittedFps:0.0}")} FPS";
-            if(Home.IsVisible && SelectedSession) Home.StateLabel.Text=$"{(automatic?"Auto":"Fijo")} activo   ·   {fps} FPS";
-            if(quickWindow!=0)
+            bool onScreen=!Plot.Submissions && Plot.Mean!=null;
+            string label=onScreen?"Pantalla":"Envíos";
+            Stats.Text=Plot.Mean is double dt
+                ? $"{label}  {1000/dt:0.#} FPS    ·    {dt:0.00} ms"
+                : $"Envíos  {output.SubmittedFps:0.#} FPS";
+            Stats.ToolTip=onScreen?$"Tiempo entre cuadros en pantalla   ·   {spread}":"Envíos de la app. Sin tiempos de pantalla.";
+            var gameRate=gameFps.Current;
+            Hud.OutputReading(gameRate,output.CaptureRate,automatic,fps,windowWarp);
+            var input=gameRate??output.CaptureRate;
+            string sourceName=gameRate.HasValue?"Juego":"Captura";
+            InputRate.Text=input is >0?$"{sourceName}  {input:0.#} FPS":"";
+            InputRate.ToolTip=gameRate.HasValue?"Presentaciones del juego medidas con PresentMon":
+                "Cuadros de Windows Graphics Capture. Para usar PresentMon, elegí Menú → Medir FPS del juego.";
+            if(!windowWarp)
             {
-                Hud.Detail.Text="L3 + R3 + X   Ajustar     ·     "+(limitKey?"Ctrl + Alt + L   Detener":"Atajo ocupado");
+                Hud.Detail.Text=limitKey?"L3 + R3 + X   Ajustar     ·     Ctrl + Alt + L   Detener":"L3 + R3 + X   Ajustes";
                 return;
             }
-            Hud.Detail.Text = windowWarp ? $"{output.Warped} warped · {output.Reused} reused · {output.Misses} off · {output.Gaps} gaps" :
-                Plot.Submissions?"Gráfico de envíos · Sin datos de pantalla":$"{output.Reused} repetidos · {output.UnevenSource} irregulares · {output.Gaps} huecos";
+            Hud.Detail.Text=$"{output.Warped} corregidos · {output.Reused} repetidos · {output.Gaps} huecos";
             return;
         }
         if (Plot.Mean == null)

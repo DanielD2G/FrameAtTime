@@ -14,13 +14,8 @@ public partial class MainWindow
     readonly Dictionary<string,(int cap,bool auto)> presets=new(StringComparer.OrdinalIgnoreCase);
     void RememberLimit(int rate,bool adaptive)
     {
-        if(windowWarp) return;
-        presets[exe]=(rate,adaptive);
-        if(Home.Selected?.Path.Equals(exe,StringComparison.OrdinalIgnoreCase)==true)
-        {
-            Home.Cap.Text=rate.ToString();
-            Home.Adaptive=adaptive;
-        }
+        draftAuto=adaptive;
+        if(!windowWarp) presets[exe]=(rate,adaptive);
     }
     long nextLookup;
     (int pid,nint window) candidate;
@@ -29,15 +24,17 @@ public partial class MainWindow
 
     (int cap,bool auto) SelectedLimit(string path)
     {
-        if(Home.Selected?.Path.Equals(path,StringComparison.OrdinalIgnoreCase)!=true) return presets.GetValueOrDefault(path,(0,true));
-        return (int.TryParse(Home.Cap.Text,out int rate) && rate is >=20 and <=1000?rate:0,Home.Adaptive);
+        if(!Idle || Home.Selected?.Path.Equals(path,StringComparison.OrdinalIgnoreCase)!=true) return presets.GetValueOrDefault(path,(0,true));
+        if(draftAuto && !customCap) return (0,true);
+        return (int.TryParse(Target.Text,out int rate) && rate is >=20 and <=1000?rate:0,draftAuto);
     }
 
     void AutoState(bool active,bool waiting=false)
     {
         automatic=active;
-        AutoLabel.Text=waiting?"Cancelar":active?"Detener Auto":"Detener";
-        AutoButton.ToolTip=waiting?"Cancelar la espera":"Finalizar la sesión y volver a la biblioteca";
+        if(waiting) draftAuto=active;
+        AutoLabel.Text=waiting?"Cancelar":"Detener";
+        AutoButton.ToolTip=waiting?"Cancelar la espera":"Finalizar la sesión";
     }
 
     void AutoClick(object sender,RoutedEventArgs e) => EndOutput("Sesión finalizada");
@@ -55,27 +52,14 @@ public partial class MainWindow
         Plot.MarkChange(rate);
         Hud.ChangeRate(rate);
         RememberLimit(rate,adaptive);
-        if(adaptive) ShowAuto(null);
-        else Status.Text=$"Fijo · {rate} FPS   {outputName}";
+        Status.Text=outputName;
         RefreshControls();
     }
 
-    void StartSelected()
+    void StartSelected(int rate)
     {
-        if(!Home.Enable.IsEnabled || Home.Selected is not { } game) return;
-        if(mode==Mode.Waiting) { EndOutput("Espera cancelada"); return; }
-        if(!int.TryParse(Home.Cap.Text,out int rate) || rate is <20 or >1000)
-        {
-            Home.Notice.Text="Escribí un valor entre 20 y 1000 FPS.";
-            Home.Cap.Focus();
-            return;
-        }
-        bool auto=Home.Adaptive;
-        if(mode==Mode.Output && game.Path.Equals(exe,StringComparison.OrdinalIgnoreCase))
-        {
-            try { ChangeLimit(rate,auto); } catch(Exception ex) { Error(ex); }
-            return;
-        }
+        if(!Idle || Home.Selected is not { } game) return;
+        bool auto=draftAuto;
         var games=Running(game.Path);
         void StartOne(int id)
         {
@@ -89,7 +73,7 @@ public partial class MainWindow
         if(games.Count<=1) StartOne(games.FirstOrDefault());
         else
         {
-            var menu=Popup(Home.Enable);
+            var menu=Popup(ApplyButton);
             foreach(int id in games) Item(menu,game.Name,()=>StartOne(id),"Game",id.ToString());
             menu.IsOpen=true;
         }
@@ -110,9 +94,9 @@ public partial class MainWindow
         Hud.Hide();
         Target.IsEnabled=ApplyButton.IsEnabled=false;
         Target.Text=cap>0?cap.ToString():"Hz";
-        Status.Text=$"Esperando a {Path.GetFileName(path)}";
+        Status.Text=Path.GetFileName(path);
         Status.ToolTip=exe;
-        Stats.Text=auto?"Auto · se ajustará al rendimiento del juego":"Límite fijo";
+        Stats.Text=auto?"El límite se ajustará al rendimiento del juego.":"El límite se mantendrá fijo.";
         Stats.ToolTip="Se iniciará al detectar la ventana de este ejecutable.";
         Plot.Target=0;
         Plot.Reset("Abrí el juego en modo ventana o sin bordes.\nPodés minimizar Frame At Time.");
@@ -146,10 +130,9 @@ public partial class MainWindow
         candidate=match;
     }
 
-    void ShowAuto(double? input)
+    void ShowAuto()
     {
-        string source=input is >0?$"{input:0.#} FPS":"Midiendo…";
-        Status.Text=$"Auto   {source}   →   {fps} FPS   ·   {outputName}";
-        Status.ToolTip=$"Máximo {limitCeiling} FPS. El límite baja con la carga y se recupera cuando hay margen.";
+        StateLabel.Text=$"Auto · {fps} FPS";
+        StateLabel.ToolTip=$"Máximo {limitCeiling} FPS. El límite baja con la carga y se recupera cuando hay margen.";
     }
 }

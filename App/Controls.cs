@@ -1,103 +1,154 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 
 namespace FrameAtTime;
 
 public partial class MainWindow
 {
-    bool SelectedSession => Home.Selected?.Path.Equals(exe,StringComparison.OrdinalIgnoreCase)==true &&
-        mode is Mode.Output or Mode.Waiting or Mode.Tracking;
-
+    bool draftAuto=true, customCap;
+    int defaultCap=60;
+    string gameEffects=DlssProfiles.Disabled;
     string EffectsFor(string path) => mode==Mode.Output && windowWarp && path.Equals(exe,StringComparison.OrdinalIgnoreCase)
         ? "Window Warp activo" : DlssProfiles.ForGame(path);
 
+    static Visibility VisibleIf(bool visible) => visible?Visibility.Visible:Visibility.Collapsed;
+
     void SelectControls()
     {
-        if(Home.Selected is not { } game) return;
-        bool live=SelectedSession && mode!=Mode.Tracking;
-        bool remembered=presets.TryGetValue(game.Path,out var preset);
-        Home.Adaptive=live?automatic:!remembered || preset.auto;
-        int maximum=live?limitCeiling:preset.cap;
-        if(maximum<20)
+        if(Idle)
         {
-            try { maximum=Displays.ForWindow(hwnd).Maximum; }
-            catch(InvalidOperationException) { maximum=60; }
+            var game=Home.Selected;
+            GameName.Text=game?.Name??"Elegir juego";
+            GamePicker.ToolTip=game==null?"Elegir una ventana o buscar un archivo .exe":$"Cambiar juego · {game.Path}";
+            gameEffects=game==null?DlssProfiles.Disabled:EffectsFor(game.Path);
+            draftAuto=true;
+            if(game!=null && presets.TryGetValue(game.Path,out var preset))
+                (defaultCap,draftAuto)=preset;
+            else
+            {
+                try { defaultCap=Displays.ForWindow(hwnd).Maximum; }
+                catch(Exception ex) when(ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+                { defaultCap=60; }
+            }
+            Target.Text=defaultCap.ToString();
+            customCap=game!=null && presets.ContainsKey(game.Path);
         }
-        Home.Cap.Text=maximum.ToString();
-        Home.EffectsLabel.Text=EffectsFor(game.Path);
+        RefreshControls();
+    }
+
+    // The controller can be on a different screen from the game.
+    void FollowDisplay(nint window)
+    {
+        if(customCap || !draftAuto || !Idle) return;
+        try
+        {
+            defaultCap=Displays.ForWindow(window).Maximum;
+            Target.Text=defaultCap.ToString();
+            customCap=false;
+        }
+        catch(Exception ex) when(ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+    }
+
+    void MarkTool(Button button,bool on)
+    {
+        button.Background=on?(Brush)FindResource("Tint"):(button==HudButton || button==Pin)?(Brush)FindResource("Surface"):Brushes.Transparent;
+        button.Foreground=(Brush)FindResource(on?"ActiveSignal":"Muted");
+        button.BorderBrush=on?(Brush)FindResource("ActiveSignal"):(button==HudButton || button==Pin)?(Brush)FindResource("BorderBrush"):Brushes.Transparent;
+        System.Windows.Automation.AutomationProperties.SetItemStatus(button,on?"Activado":"Desactivado");
+    }
+    void RefreshHud()
+    {
+        bool enabled=Watching?Hud.IsVisible:PreviewAvailable || mode==Mode.Waiting ? meterEnabled :
+            quickWindow!=0?!quickHidden:Hud.IsVisible;
+        MarkTool(HudButton,enabled);
+        string action=enabled?"Ocultar":"Mostrar";
+        HudButton.ToolTip=action+" los FPS durante el juego"+(HasShortcut?"   ·   Ctrl + Alt + F":"");
+    }
+    void RefreshApply()
+    {
+        bool applied=mode==Mode.Output && draftAuto==automatic &&
+            int.TryParse(Target.Text,out int rate) && rate==limitCeiling;
+        ApplyButton.IsEnabled=!applied && mode is not (Mode.Replay or Mode.Waiting) && (!Idle || Home.Selected!=null);
+        ApplyButton.Content=applied?"Aplicado":mode==Mode.Profile?"Guardar":mode==Mode.Waiting?"En espera":"Aplicar";
+        ApplyButton.Style=(Style)FindResource(applied?"Applied":"Primary");
+        ApplyButton.ToolTip=mode==Mode.Profile?"Guardar el perfil y reiniciar el juego para aplicarlo":
+            applied?"Editá los FPS o cambiá de modo para aplicar otro límite":
+            Idle && Home.Selected==null?"Primero elegí un juego":"Aplicar el límite · Enter";
+    }
+    void PickAuto(object sender,RoutedEventArgs e) => PickMode(true);
+    void PickFixed(object sender,RoutedEventArgs e) => PickMode(false);
+    void PickMode(bool adaptive)
+    {
+        draftAuto=adaptive;
         RefreshControls();
     }
 
     void RefreshControls()
     {
         bool output=mode==Mode.Output;
-        bool editable=output && !windowWarp;
-        AutoButton.Visibility=Meter.Visibility==Visibility.Visible && (mode!=Mode.Profile || trace!=null || panel!=null)
-            ? Visibility.Visible:Visibility.Collapsed;
-        LimitType.Content=editable?(automatic?"Auto · máximo  ▾":"Fijo  ▾"):mode==Mode.Profile?"Perfil NVIDIA":mode==Mode.Waiting?"Al abrir el juego":"Objetivo";
-        LimitType.IsEnabled=editable;
-        ApplyButton.Content=mode==Mode.Profile?"Guardar perfil":automatic?"Aplicar máximo":"Aplicar límite";
-        HudButton.Content=Hud.IsVisible?"Ocultar HUD":"Mostrar HUD";
-        HudButton.IsEnabled=mode!=Mode.Waiting;
-        if(quickWindow!=0) HudButton.Content=quickHidden?"Activar HUD":"Desactivar HUD";
-        if(PreviewAvailable && mode==Mode.Profile) HudButton.Content="Medir FPS";
-        RateControls.Visibility=mode is Mode.Tracking or Mode.Replay ? Visibility.Collapsed:Visibility.Visible;
-        GameMeasure.Visibility=output?Visibility.Visible:Visibility.Collapsed;
-        GameMeasure.Content=trace==null?"Medir FPS del juego":"PresentMon activo";
-        GameMeasure.IsEnabled=trace==null;
-        EffectStatus.Text=mode switch {
-            Mode.Rtx=>$"Estudio RTX · {rtx.Label}   ·   Reflex {rtx.ReflexLabel}   ·   FG {(rtx.Factor>1?rtx.Factor+"×":"off")}",
-            Mode.Warp=>"Late Warp activo · prueba local",
-            Mode.Output=>Hud.Effects.Text+"   ·   Salida en ventana",
-            Mode.Profile=>ProfileEffects()+"   ·   Requiere reinicio del juego",
+        bool waiting=mode==Mode.Waiting;
+        bool first=Idle && Home.Selected==null;
+        bool history=Home.Visibility==Visibility.Visible;
+        bool profile=mode==Mode.Profile;
+        bool canSetMode=Idle || waiting || mode==Mode.Tracking || output && !windowWarp;
+        ReturnHome.Visibility=VisibleIf(HistoryAvailable || profile && trace==null && panel==null);
+        ReturnHome.Content=HistoryAvailable?(history?"Ver en vivo":"Historial"):"‹  Volver";
+        ReturnHome.ToolTip=HistoryAvailable?"Alternar entre el historial y el gráfico en vivo":"Cerrar esta vista y volver al inicio";
+        GamePicker.Visibility=VisibleIf(Idle && !first);
+        Status.Visibility=VisibleIf(!Idle || first);
+        if(first) { Status.Text="Sin juego seleccionado"; Status.ToolTip=null; }
+        AutoButton.Visibility=VisibleIf(!Idle && (!profile || trace!=null || panel!=null));
+        SessionState.Visibility=VisibleIf(Idle || output || waiting || mode==Mode.Tracking);
+        Indicator.Fill=StateLabel.Foreground=(Brush)FindResource(output?"ActiveSignal":"Muted");
+        StateLabel.ToolTip=null;
+        StateLabel.Text=output?$"Fijo · {fps} FPS":waiting?"Esperando juego":mode==Mode.Tracking?"Midiendo":"Sin límite";
+        if(output && automatic) ShowAuto();
+        HudButton.IsEnabled=!waiting;
+        RefreshHud();
+        RateControls.Visibility=VisibleIf(mode!=Mode.Replay);
+        Modes.Visibility=VisibleIf(canSetMode);
+        Modes.IsEnabled=Target.IsEnabled=!waiting && !first;
+        MarkTool(AutoMode,draftAuto);
+        MarkTool(FixedMode,!draftAuto);
+        Target.ToolTip=draftAuto && canSetMode?"Máximo de FPS para Auto":"FPS objetivo";
+        RefreshApply();
+        if(!output) InputRate.Text="";
+        var effects=mode switch {
+            Mode.Rtx=>$"{rtx.Label} · Reflex {rtx.ReflexLabel} · FG {(rtx.Factor>1?rtx.Factor+"×":"off")}",
+            Mode.Warp=>"Late Warp activo",
+            Mode.Output=>Hud.Effects.Text,
+            Mode.Profile=>ProfileEffects(),
+            Mode.Idle=>gameEffects,
+            Mode.Tracking=>Hud.Effects.Text,
             _=>DlssProfiles.Disabled
         };
-        if(Home.Selected==null) return;
-        bool active=SelectedSession && output;
-        bool waiting=SelectedSession && mode==Mode.Waiting;
-        bool busy=!SelectedSession && mode is Mode.Output or Mode.Waiting or Mode.Tracking or Mode.Rtx;
-        Home.StateLabel.Text=active?$"{(automatic?"Auto":"Fijo")} activo   ·   {fps} FPS":
-            waiting?"Esperando el juego":SelectedSession?"Midiendo sin límite":"Límite de salida apagado";
-        Home.StateLabel.Foreground=(Brush)FindResource(active?"ActiveSignal":"Ink");
-        Home.Enable.Content=active?"Aplicar cambios":waiting?"Cancelar espera":"Activar límite";
-        Home.Enable.IsEnabled=!busy && !(active && windowWarp);
-        Home.StopLimit.Visibility=active?Visibility.Visible:Visibility.Collapsed;
-        Home.Kind.IsEnabled=Home.Cap.IsEnabled=!busy && !waiting && !(active && windowWarp);
-        Home.Kind.Content=Home.Adaptive?"Automático   ▾":"Fijo   ▾";
-        Home.CapCaption.Text=Home.Adaptive?"Máximo":"Objetivo";
-        Home.LimitHelp.Text=busy?"Para cambiar de juego, primero detené la sesión activa.":
-            Home.Adaptive?"Auto ajusta la salida de la ventana según el rendimiento, hasta el máximo elegido.":
-            "Mantiene la salida de la ventana en el objetivo. El motor del juego sigue a su ritmo.";
-        Home.MeasureButton.Content=active?"Medir juego":"Medir FPS";
-        Home.MeasureButton.IsEnabled=!busy && !waiting && !(SelectedSession && trace!=null);
+        EffectStatus.Text=effects==DlssProfiles.Disabled?"Efectos apagados":effects;
+        EffectStatus.ToolTip=effects;
+        EffectStatus.Foreground=(Brush)FindResource(effects==DlssProfiles.Disabled?"Muted":"ActiveSignal");
+        Home.Guide(draftAuto,history && !Idle);
+        Notice.Text=profile?"Reiniciá el juego después de guardar.":
+            canSetMode && !waiting?(draftAuto?"Auto ajusta hasta el máximo elegido.":"Fijo mantiene los FPS elegidos."):"";
+        if(waiting) Notice.Text="Podés cerrar a la bandeja.";
+        if(output) ShowLimitHint();
+        if(first) Notice.Text=meterEnabled?"El HUD aparece al abrir el juego.":"Activá HUD para ver los FPS al jugar.";
+    }
+
+    void ShowLimitHint()
+    {
+        Notice.Text=ApplyButton.IsEnabled?"Pulsá Aplicar para confirmar los cambios.":
+            automatic?$"Auto · máximo {limitCeiling} FPS":"Límite fijo en la ventana";
     }
 
     void ToggleHudClick(object sender,RoutedEventArgs e)
     {
-        if(quickWindow!=0)
+        if(PreviewAvailable) SetMeter(!meterEnabled);
+        else if(quickWindow!=0)
         {
             quickHidden=!quickHidden;
             WatchGame();
-            RefreshControls();
-            return;
         }
-        if(PreviewAvailable && mode==Mode.Profile)
-        {
-            int id=Running(exe).FirstOrDefault();
-            if(id==0) { Status.Text="Abrí el juego antes de medir."; return; }
-            processId=id;
-            MonitorGame(false);
-            return;
-        }
-        ToggleOverlay();
-    }
-    void MeasureClick(object sender,RoutedEventArgs e) { LinkGameTelemetry(true); RefreshControls(); }
-    void LimitTypeClick(object sender,RoutedEventArgs e)
-    {
-        if(mode!=Mode.Output || windowWarp) return;
-        Choose(LimitType,["Automático","Fijo"],automatic?0:1,i=>{
-            try { ChangeLimit(limitCeiling,i==0); }
-            catch(Exception ex) { Error(ex); }
-        });
+        else ToggleOverlay();
+        if(PreviewAvailable) RefreshControls(); else RefreshHud();
     }
 }

@@ -105,7 +105,7 @@ public partial class MainWindow
         {
             if(action!=PadAction.Toggle || !CanControl(pid) || !MatchGame(window,pid,out string game)) return;
             try { padMax=Displays.ForWindow(window).Maximum; }
-            catch(Exception ex) { Home.Notice.Text=ex.Message; return; }
+            catch(Exception ex) { Notice.Text=ex.Message; return; }
             if(padMax<20) return;
             padWindow=window;
             padPid=pid;
@@ -152,7 +152,7 @@ public partial class MainWindow
                 }
                 if(padHud) { PlaceHud(window); Hud.Show(); } else Hud.Hide();
             }
-            catch(Exception ex) { Home.Notice.Text=ex.Message; }
+            catch(Exception ex) { Notice.Text=ex.Message; }
             return;
         }
         else if(action==PadAction.Up) padRow=(padRow+2)%3;

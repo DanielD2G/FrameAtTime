@@ -130,8 +130,8 @@ static class UiTest
                         win.StartWatcher();
                         await Task.Delay(350);
                         Assert(win.Idle && !win.Hud.IsVisible && !win.Watching);
-                        Click(win.HideButton);
-                        Assert(!win.IsVisible);
+                        if(simulateFocus) Click(win.Pin);
+                        else { Click(win.HideButton); Assert(!win.IsVisible); }
                         var handle=new WindowInteropHelper(win).Handle;
                         using var game=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(testGame,"--source 60") {
                             UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true })!;
@@ -139,7 +139,7 @@ static class UiTest
                         async Task WaitFor(Func<bool> ok,string label)
                         {
                             for(int i=0;i<70 && !ok();i++) await Task.Delay(100);
-                            Console.WriteLine($"{label}  Focus {(simulateFocus?"simulated":(GetForegroundWindow()==game.MainWindowHandle).ToString())} HUD {win.Hud.IsVisible}, auto {win.AutoLabel.Text}, meter {win.Watching}, frames {win.Hud.Frames}, {win.Home.Notice.Text}");
+                            Console.WriteLine($"{label}  Focus {(simulateFocus?"simulated":(GetForegroundWindow()==game.MainWindowHandle).ToString())} HUD {win.Hud.IsVisible}, auto {win.AutoLabel.Text}, meter {win.Watching}, frames {win.Hud.Frames}, {win.Notice.Text}");
                             Assert(ok());
                         }
                         try
@@ -149,9 +149,17 @@ static class UiTest
                             else SetForegroundWindow(game.MainWindowHandle);
                             await WaitFor(()=>win.Watching && win.Hud.IsVisible && win.Hud.Frames>30,"Capture");
                             Capture("capture-meter",win.Hud);
+                            if(simulateFocus)
+                            {
+                                Assert(win.Topmost && win.Meter.IsVisible && win.Stats.Text.Contains("Captura") && win.Plot.Mean>0);
+                                Assert(win.Target.Text==Displays.ForWindow(activeWindow).Maximum.ToString());
+                                Capture("pinned-preview");
+                                Click(win.Pin);
+                            }
                             win.Restore(true);
                             if(simulateFocus) activeWindow=handle;
                             await WaitFor(()=>!win.Watching && !win.Hud.IsVisible,"Focus library");
+                            Assert(win.Home.IsVisible && !win.Meter.IsVisible);
                             if(simulateFocus) activeWindow=game.MainWindowHandle;
                             else Assert(SetForegroundWindow(game.MainWindowHandle));
                             Click(win.HideButton);
@@ -161,7 +169,7 @@ static class UiTest
                             Assert(PostMessageW(handle,0x312,0x4641,0));
                             await WaitFor(()=>win.Watching && win.Hud.IsVisible,"Show");
                             Assert(PostMessageW(handle,0x312,0x4642,0));
-                            await WaitFor(()=>!win.Watching && win.AutoLabel.Text=="Detener Auto" && win.Hud.Frames>=30 && win.Hud.SourceLabel.Text.Contains("·"),"Limit on");
+                            await WaitFor(()=>!win.Watching && win.StateLabel.Text.StartsWith("Auto") && win.Hud.Frames>=30 && win.Hud.SourceLabel.Text.Contains("·"),"Limit on");
                             Assert(!win.IsVisible);
                             Capture("game-limit",win.Hud);
                             Assert(PostMessageW(handle,0x312,0x4642,0));
@@ -223,12 +231,19 @@ static class UiTest
                             win.Home.LoadGames(demoGames,history.Bytes);
                             await Task.Delay(150);
                             Capture("library-docs");
-                            ChooseOption(win.Home.Kind,1);
-                            Assert(!win.Home.Adaptive);
-                            ChooseOption(win.Home.Kind,0);
-                            Assert(win.Home.Adaptive);
+                            Click(win.FixedMode);
+                            Assert(win.Notice.Text.StartsWith("Fijo"));
+                            Click(win.AutoMode);
+                            Assert(win.Notice.Text.StartsWith("Auto"));
+                            Click(win.Home.Sessions);
+                            await Task.Delay(120);
+                            Assert(opened!.IsOpen && opened.Items.Count==demoGames[0].Runs.Count);
+                            Capture("history-choices",opened);
+                            ((MenuItem)opened.Items[^1]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                            opened.IsOpen=false;
+                            Assert(win.Home.SelectedRun==demoGames[0].Runs[^1]);
                         }
-                        Click(win.Home.Options);
+                        Click(win.MeterOptions);
                         await Task.Delay(180);
                         var menu=opened ?? throw new Exception("Library menu did not open");
                         var help=menu.Items.OfType<MenuItem>().Single(i=>Equals(i.Header,"Cómo funciona"));
@@ -254,6 +269,7 @@ static class UiTest
                         if(pixel[3]!=255 || pixel.Take(3).Max()>100)
                             throw new Exception("Library menu has a light or transparent icon gutter");
                         Console.WriteLine("Dark menu, highlight and scrolling passed.");
+                        if(win.Home.Selected!=null) { Click(win.FixedMode); win.Target.Text="57"; }
                         Click(win.HideButton);
                         Assert(!win.IsVisible);
                         var tray=win.OpenTrayMenu();
@@ -262,6 +278,7 @@ static class UiTest
                         Capture("tray",tray);
                         ((MenuItem)tray.Items[0]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
                         Assert(!tray.IsOpen && win.Home.IsVisible);
+                        if(win.Home.Selected!=null) Assert(win.Target.Text=="57" && win.Target.ToolTip?.ToString()=="FPS objetivo");
                         var dialog=new Prompt(win,"Remove game");
                         dialog.ContentRendered+=(_,_)=>{ Capture("confirm",dialog); dialog.Close(); };
                         Assert(!dialog.ShowMessage("Remove this game and its session summaries? Saved profiles and CSV files will stay in place.","Remove"));
@@ -299,9 +316,10 @@ static class UiTest
                         win.Start(MainWindow.Mode.Clock);
                         await Task.Delay(1100);
                         Assert(win.Plot.Mean>0 && win.Meter.IsVisible);
-                        Assert(Math.Abs(win.ActualWidth-526)<2 && Math.Abs(win.ActualHeight-366)<2);
+                        Assert(Math.Abs(win.ActualWidth-488)<2 && Math.Abs(win.ActualHeight-338)<2);
                         Capture("meter-home");
-                        Click(win.ReturnHome);
+                        Assert(!win.ReturnHome.IsVisible && win.AutoButton.IsVisible);
+                        Click(win.AutoButton);
                         Assert(win.Idle && win.Home.IsVisible);
                         win.Close();
                         await Task.Delay(180);
@@ -311,6 +329,7 @@ static class UiTest
                         win.Home.LoadGames(new(),0);
                         await Task.Delay(120);
                         Capture("home-empty");
+                        Assert(!win.ApplyButton.IsEnabled && win.Home.GetStarted.IsVisible && !win.GamePicker.IsVisible);
                         Console.WriteLine("Home, idle clock, meter navigation, tray close and restore passed.");
                         result=0;
                         return;
@@ -323,7 +342,11 @@ static class UiTest
                         Assert(!win.ApplyButton.IsEnabled && win.AutoLabel.Text=="Cancelar");
                         Click(win.AutoButton);
                         Assert(win.Idle && win.Home.IsVisible && win.AutoLabel.Text=="Detener");
-                        win.ArmAuto(path,90);
+                        Assert(win.Home.Selected?.Path==path);
+                        win.Target.Text="90";
+                        Click(win.AutoMode);
+                        Click(win.ApplyButton);
+                        Assert(!win.ApplyButton.IsEnabled && win.AutoLabel.Text=="Cancelar");
                         await Task.Delay(300);
                         Capture("auto-wait");
                         using var source = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path,"--source 90") {
@@ -343,7 +366,7 @@ static class UiTest
                         {
                             for(int i=0;i<60 && win.Hud.Frames<60;i++) await Task.Delay(100);
                             Console.WriteLine(win.Stats.ToolTip);
-                            Assert(win.Hud.IsVisible && win.Hud.Frames>=60 && win.AutoLabel.Text=="Detener Auto");
+                            Assert(win.Hud.IsVisible && win.Hud.Frames>=60 && win.StateLabel.Text.StartsWith("Auto"));
                             async Task Watch(int seconds)
                             {
                                 for(int i=0;i<seconds;i++) {
@@ -360,7 +383,7 @@ static class UiTest
                             win.Restore(false);
                             Capture(captureOnly?"capture-low":"auto-low");
                             Capture(captureOnly?"capture-low-overlay":"auto-low-overlay",win.Hud);
-                            Assert(win.Target.Text=="90" && !win.Hud.Rate.Text.Contains('—'));
+                            Assert(win.Target.Text=="90" && !win.Hud.Rate.Text.Contains('—') && win.InputRate.Text.StartsWith(captureOnly?"Captura":"Juego") && win.Stats.Text.Contains("FPS"));
                             if(!captureOnly) Assert(win.Plot.Target==80 && win.Hud.Rate.Text.StartsWith("80"));
                             else Assert(win.Plot.Target<=85);
                             source.StandardInput.WriteLine(90);
@@ -369,16 +392,31 @@ static class UiTest
                             Capture(captureOnly?"capture-high-overlay":"auto-high-overlay",win.Hud);
                             if(captureOnly) { Assert(win.Plot.Target<=90 && !win.Hud.Rate.Text.Contains('—')); result=0; return; }
                             Assert(win.Plot.Target==90 && win.Hud.Rate.Text.StartsWith("90"));
-                            ChooseOption(win.LimitType,1);
+                            Assert(!win.ApplyButton.IsEnabled && win.ActualWidth==488 && win.ActualHeight==338);
+                            Click(win.ReturnHome);
+                            await Task.Delay(150);
+                            Assert(win.Home.IsVisible && !win.Meter.IsVisible && win.Hud.IsVisible);
+                            Click(win.ReturnHome);
+                            Assert(win.Meter.IsVisible && win.Plot.Target==90);
+                            Click(win.HudButton);
+                            Assert(!win.Hud.IsVisible);
+                            Click(win.HudButton);
+                            Assert(win.Hud.IsVisible);
+                            Click(win.FixedMode);
+                            Assert(win.ApplyButton.IsEnabled && win.StateLabel.Text.StartsWith("Auto"));
                             win.Target.Text="30";
+                            await Task.Delay(100);
+                            Assert(win.Plot.Target==90 && win.ApplyButton.IsEnabled && win.Notice.Text.Contains("confirmar"));
+                            Capture("edit-limit");
                             Click(win.ApplyButton);
                             await Watch(2);
-                            Assert(win.AutoLabel.Text=="Detener" && win.Plot.Target==30 && win.Plot.Mean is >31 and <35);
-                            ChooseOption(win.LimitType,0);
+                            Capture("fixed-limit");
+                            Assert(!win.ApplyButton.IsEnabled && win.StateLabel.Text.Contains("Fijo") && win.AutoLabel.Text=="Detener" && win.Plot.Target==30 && win.Plot.Mean is >31 and <35);
+                            Click(win.AutoMode);
                             win.Target.Text="90";
                             Click(win.ApplyButton);
                             await Watch(1);
-                            Assert(win.AutoLabel.Text=="Detener Auto" && win.Plot.Target==90);
+                            Assert(win.StateLabel.Text.StartsWith("Auto") && win.Plot.Target==90);
                         }
                         finally
                         {
@@ -391,7 +429,7 @@ static class UiTest
                         Assert(!win.Hud.IsVisible && win.AutoLabel.Text=="Detener");
                         var runs=history!.Read().Single().Runs;
                         Assert(runs.Any(r=>r.Decisions.Contains(80)) && runs.Any(r=>r.Mode=="Paced"));
-                        win.Home.Runs.SelectedIndex=runs.FindIndex(r=>r.Decisions.Contains(80));
+                        win.Home.SelectRun(runs.First(r=>r.Decisions.Contains(80)));
                         await Task.Delay(200);
                         Capture("auto-library");
                         result=0;
@@ -441,23 +479,29 @@ static class UiTest
                         await Task.Delay(4200);
                         Assert(win.Hud.IsVisible && win.Hud.Frames > 100 && (warp ? win.Plot.Mean is >7 and <10 : win.Plot.Mean is > 15 and < 18));
                         Capture(warp?"warp120":"output60",win.Hud);
+                        if(!warp) {
+                            Assert(win.Stats.Text.Contains("ms") && win.InputRate.Text.Contains("FPS"));
+                            Capture("session60");
+                        }
                         Console.WriteLine(win.Stats.Text+" "+win.Hud.Detail.Text);
                         win.Target.Text = "30";
                         Click(win.ApplyButton);
                         await Task.Delay(4700);
                         Assert(win.Hud.IsVisible && win.Plot.Mean is > 31 and < 35);
                         Capture(warp?"warp30":"output30",win.Hud);
+                        if(!warp) Capture("session30");
                         Console.WriteLine(win.Stats.Text+" "+win.Hud.Detail.Text);
                         win.Target.Text = "40";
                         Click(win.ApplyButton);
                         await Task.Delay(4800);
                         Assert(win.Hud.IsVisible && win.Plot.Mean is > 24 and < 26);
                         Capture(warp?"warp40":"output40",win.Hud);
+                        if(!warp) Capture("session40");
                         Console.WriteLine(win.Stats.Text+" "+win.Hud.Detail.Text);
                         await source.WaitForExitAsync();
                         await drain;
                         await Task.Delay(1000);
-                        Assert(!win.Hud.IsVisible && win.Status.Text.Contains("detenida"));
+                        Assert(win.Idle && win.Home.IsVisible && !win.Hud.IsVisible && win.Notice.Text.Contains("detenida"));
                         Console.WriteLine("Live output, duplicate session guard and shutdown passed.");
                         result = 0;
                         return;
@@ -516,7 +560,7 @@ static class UiTest
                     Assert(win.Hud.IsVisible);
                     win.Target.Text = "0";
                     Click(win.ApplyButton);
-                    Assert(win.Status.Text.StartsWith("Elegí"));
+                    Assert(win.Notice.Text.StartsWith("Elegí"));
                     win.Target.Text = "60";
                     Click(win.ApplyButton);
                     await Task.Delay(1600);
