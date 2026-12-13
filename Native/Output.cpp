@@ -77,7 +77,8 @@ static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int d
     if (!monitor || !GetMonitorInfoW(monitor,&display)) return 3;
     const auto refresh = refreshFor(display.szDevice);
     if (!meter && (!refresh.numerator || !refresh.denominator)) return 3;
-    if (!meter && !refresh.divisor(initial)) return 4;
+    const int maximum = meter ? 0 : AutoRate(refresh).target();
+    if (!meter && (initial<20 || initial>maximum || (fov && !refresh.divisor(initial)))) return 4;
     if (!GraphicsCaptureSession::IsSupported()) return 5;
     auto factory = get_activation_factory<GraphicsCaptureItem,IGraphicsCaptureItemInterop>();
     GraphicsCaptureItem item{nullptr};
@@ -114,7 +115,9 @@ static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int d
         long long previous = 0;
         capture.StartCapture();
         while (matches(source,pid) && PeekNamedPipe(pipe,nullptr,0,nullptr,nullptr,nullptr)) {
-            if (GetForegroundWindow()!=source || IsIconic(source)) break;
+            // GameWatch owns foreground transitions and closes this pipe on
+            // focus loss. Avoid restarting capture on transient HWND changes.
+            if (IsIconic(source) || !IsWindowVisible(source)) break;
             if (WaitForSingleObject(available->get(),100)!=WAIT_OBJECT_0) continue;
             for (int i=0; i<3; ++i) {
                 auto frame = pool.TryGetNextFrame();
@@ -164,7 +167,8 @@ static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int d
     WindowWarp warp;
     if(fov) warp.setup(source,output,device.get(),context.get(),latest.get(),back.get(),fov,sensitivity,delay,cursor);
     int target = initial;
-    AutoRate tuner(refresh);
+    AutoRate tuner(refresh,initial);
+    Pacer pacer;
     if (automatic && initial != tuner.target()) return 4;
     Tick windowStart = 0, newest = 0;
     unsigned inputs = 0, outputs = 0, faults = 0;
@@ -173,6 +177,9 @@ static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int d
     HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
     if (GetFileType(input) != FILE_TYPE_PIPE) return 1;
     int digits = 0;
+    bool requestedAuto=false, measurement=false;
+    double gameRate=0;
+    Tick measuredAt=0;
 
     capture.StartCapture();
     const auto start = now(), freq = frequency();
@@ -196,12 +203,21 @@ static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int d
             if (!ReadFile(input,chunk,std::min<DWORD>(sizeof chunk,pending),&n,nullptr)) break;
             for (DWORD i=0;i<n;++i) {
                 if (chunk[i]=='\n') {
-                    automatic = digits == -1;
-                    if (automatic) { tuner = AutoRate(refresh); windowStart = 0; }
+                    if(measurement) {
+                        gameRate=digits/10.;
+                        measuredAt=now();
+                        digits=0;
+                        measurement=false;
+                        continue;
+                    }
+                    automatic = requestedAuto;
+                    requestedAuto=false;
+                    if (automatic) { tuner = AutoRate(refresh,digits?digits:maximum); windowStart = 0; }
                     target = automatic ? tuner.target() : digits;
                     digits = 0;
                 }
-                else if (chunk[i]=='A' && !digits && !fov) digits = -1;
+                else if (chunk[i]=='I' && !digits && !requestedAuto) measurement=true;
+                else if (chunk[i]=='A' && !digits && !fov) requestedAuto = true;
                 else if (chunk[i]>='0' && chunk[i]<='9' && digits>=0 && digits<=1000)
                     digits = digits*10+(chunk[i]-'0');
                 else if (chunk[i]!='\r') return 4;
@@ -219,6 +235,7 @@ static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int d
             if (visible) ShowWindow(output,SW_HIDE);
             visible = false;
             previous = 0;
+            pacer.waitForOutput(0);
             anchor = 0;
             lastSource = 0;
             windowStart = newest = 0;
@@ -241,7 +258,7 @@ static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int d
         if (std::abs(rect.right-rect.left-size.Width)>2 || std::abs(rect.bottom-rect.top-size.Height)>2) return 9;
         const int rate = target;
         const auto count = refresh.divisor(rate);
-        if (!count) return 4;
+        if (rate<20 || rate>maximum || (fov && !count)) return 4;
         if (!previous) expected = queued = count;
         // Do not spend the first presentation slot on a blank buffer.
         if (!visible && !pendingFrame) {
@@ -256,18 +273,22 @@ static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int d
             Sleep(static_cast<DWORD>((refresh.offset(2)+9999)/10000));
         }
         if (WaitForSingleObjectEx(ready.get(),500,FALSE)!=WAIT_OBJECT_0) return 10;
+        if(!count) pacer.waitForOutput(rate);
+        else pacer.waitForOutput(0);
         const auto wake = now();
         bool fresh = false;
         unsigned captured = 0;
         // Select the frame for a specific refresh, not whichever frame happened
         // to arrive just before this thread woke. Keep one refresh of headroom.
-        const Tick predicted = anchor+refresh.offset(expected-1);
-        const Tick wanted = !previous || fov ? 0 :
+        const Tick predicted = expected ? anchor+refresh.offset(expected-1) : 0;
+        // Auto must drain the pool even at integral output ratios. Limiting
+        // intake to one frame per output would mask a faster source.
+        const Tick wanted = !previous || fov || automatic || !expected || !count ? 0 :
             anchor && predicted > lastSource+period/2 ? predicted : lastSource+refresh.offset(expected);
         const Tick earliest = wanted-period/2;
         // Bound capture waits to less than half a refresh, even when an old
         // notification arrives after its frame has already been consumed.
-        const Tick deadline = wake + std::min(freq/250,freq*period/20'000'000);
+        const Tick deadline = wake + (count ? std::min(freq/250,freq*period/20'000'000) : 0);
         Direct3D11CaptureFrame chosen{nullptr};
         Tick selected = lastSource;
         for (int i=0; i<8; ++i) {
@@ -293,7 +314,7 @@ static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int d
                 chosen = std::move(frame);
                 selected = ticks;
                 fresh = true;
-                if (!fov && selected>=earliest) break;
+                if (count && !fov && !automatic && selected>=earliest) break;
             } else frame.Close();
         }
         if (chosen) {
@@ -333,10 +354,13 @@ static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int d
             } else {
                 inputs += captured;
                 ++outputs;
-                if (!fresh || (lastId && stats.PresentCount == lastId+1 &&
-                    stats.PresentRefreshCount-lastRefresh != expected)) ++faults;
+                if (expected && count && lastId && stats.PresentCount == lastId+1 &&
+                    stats.PresentRefreshCount-lastRefresh != expected) ++faults;
                 if (stamp-windowStart >= freq) {
-                    inputRate = double(inputs)*freq/(stamp-windowStart);
+                    // The game's own Present stream is independent of desktop coalescing.
+                    // Fail back to captured frames if that stream goes stale.
+                    inputRate = gameRate>0 && stamp-measuredAt<2*freq
+                        ? gameRate : double(inputs)*freq/(stamp-windowStart);
                     target = tuner.observe(inputRate,double(faults)/outputs);
                     windowStart = stamp;
                     inputs = outputs = faults = 0;

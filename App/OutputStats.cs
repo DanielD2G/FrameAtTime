@@ -21,7 +21,11 @@ internal sealed class OutputStats
     public int Misses { get; private set; }
     public int Samples { get; private set; }
     public double? AutoInput { get; private set; }
+    public double SubmittedFps { get; private set; }
     public int Captured { get; private set; }
+    double elapsedMs;
+    int captures;
+    public double? CaptureRate { get; private set; }
     public Sample? Read(string line)
     {
         var fields = line.Split(',');
@@ -30,11 +34,11 @@ internal sealed class OutputStats
             !long.TryParse(fields[3],out long nextSource) || nextSource <= 0 ||
             !double.TryParse(fields[2],CultureInfo.InvariantCulture,out var present) ||
             !double.IsFinite(present) || present <= 0 || fields[4] is not ("0" or "1") ||
-            !uint.TryParse(fields[5],out uint count) || count is <1 or >4 ||
+            !uint.TryParse(fields[5],out uint count) || count>4 || (count==0 && fields.Length!=19) ||
             !uint.TryParse(fields[6],out uint nextId) || !uint.TryParse(fields[7],out uint shown) ||
             !uint.TryParse(fields[8],out uint sync) || !long.TryParse(fields[9],out long qpc)) return null;
         uint step = count;
-        if (fields.Length >= 11 && (!uint.TryParse(fields[10],out step) || step is <1 or >4)) return null;
+        if (fields.Length >= 11 && (!uint.TryParse(fields[10],out step) || step>4 || (step==0 && fields.Length!=19))) return null;
         double input = -1;
         uint captured=1;
         if (fields.Length == 19 && (!uint.TryParse(fields[17],out captured) || captured > 8 ||
@@ -42,6 +46,19 @@ internal sealed class OutputStats
             (input < 0 && input != -1))) return null;
         AutoInput = input < 0 ? null : input;
         Captured = (int)captured;
+        SubmittedFps=SubmittedFps==0?1000/present:SubmittedFps*.9+100/present;
+        if(present>500) { elapsedMs=0; captures=0; CaptureRate=null; }
+        else if(fields.Length==19)
+        {
+            captures+=Captured;
+            elapsedMs+=present;
+            if(elapsedMs>=500)
+            {
+                CaptureRate=captures>0 ? captures*1000/elapsedMs : null;
+                captures=0;
+                elapsedMs=0;
+            }
+        }
         if (rate != fps)
         {
             rate = fps;
@@ -53,11 +70,11 @@ internal sealed class OutputStats
         var repeated = fields[4] == "1";
         if(fields.Length>=17 && fields[16]=="1") Warped++;
         if (repeated) Reused++;
-        bool uneven = Samples > 0 && Math.Abs((nextSource-source)*fps*count/1e7-step) > .5;
+        bool uneven = Samples>0 && Math.Abs((nextSource-source)*(double)fps/1e7-1) > (count==0?.5:.5/count);
         if (uneven && !repeated) UnevenSource++;
         source = nextSource;
         bool adjacent = unchecked(nextId-id) == 1 && clock > 0 && qpc > clock && shown == sync;
-        bool wrong = adjacent && unchecked(shown-refresh) != step;
+        bool wrong = adjacent && step!=0 && unchecked(shown-refresh) != step;
         if (wrong) Misses++;
         if (!adjacent && Samples > 0) Gaps++;
         // Compare only intervals commanded at the same rate. Transition frames

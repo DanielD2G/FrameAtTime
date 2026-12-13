@@ -13,7 +13,8 @@ namespace FrameAtTime;
 public partial class MainWindow
 {
     const int LimitId=0x4642;
-    [DllImport("user32.dll")] static extern nint GetForegroundWindow();
+    [DllImport("user32.dll",EntryPoint="GetForegroundWindow")] static extern nint ForegroundWindow();
+    readonly Func<nint> GetForegroundWindow;
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(nint window,out int pid);
     [DllImport("user32.dll")] static extern bool GetWindowRect(nint window,out NativeRect rect);
     [StructLayout(LayoutKind.Sequential)] struct NativeRect { public int Left,Top,Right,Bottom; }
@@ -29,10 +30,31 @@ public partial class MainWindow
     Process? meterChild;
     ConcurrentQueue<double> arrivals=new();
     internal bool Watching => meterChild!=null;
+    bool PreviewAvailable => Idle || mode==Mode.Profile && panel==null && trace==null && !recording;
+    bool CanControl(int pid) => PreviewAvailable ||
+        (processId==pid && ((mode==Mode.Output && !windowWarp) || mode==Mode.Tracking && !recording));
     internal bool HasLimitKey => limitKey;
     internal void StartWatcher()
     {
-        watch.Tick+=(_,_)=>WatchGame();
+        nint checkedWindow=0;
+        int checkedPid=0;
+        bool known=false;
+        padTimer.Tick+=(_,_)=>PollPad();
+        watch.Tick+=(_,_)=>
+        {
+            var active=GetForegroundWindow();
+            GetWindowThreadProcessId(active,out int pid);
+            if(active!=checkedWindow || pid!=checkedPid || !known && retryAt<=Environment.TickCount64)
+            {
+                checkedWindow=active;
+                checkedPid=pid;
+                known=MatchGame(active,pid,out _);
+            }
+            if(known && CanControl(pid))
+                padTimer.Start();
+            else { padTimer.Stop(); DismissPad(); }
+            if(!PadOpen) WatchGame();
+        };
         watch.Start();
     }
 
@@ -57,8 +79,8 @@ public partial class MainWindow
         {
             path=ExecutablePath.ForPid(pid);
             if(!registered.Contains(path)) return false;
-            using var game=Process.GetProcessById(pid);
-            return game.MainWindowHandle==window && GetForegroundWindow()==window;
+            // Splash screens and launchers can make Process.MainWindowHandle stale.
+            return GetForegroundWindow()==window;
         }
         catch(Exception ex) when(ex is Win32Exception or InvalidOperationException or ArgumentException) { return false; }
     }
@@ -74,7 +96,7 @@ public partial class MainWindow
             else if(!Hud.IsVisible) { PlaceHud(window); Hud.Show(); Hud.UpdateStats(); }
             return;
         }
-        if(!Idle || registered.Count==0 || (!manual && !meterEnabled)) return;
+        if(!PreviewAvailable || registered.Count==0 || (!manual && !meterEnabled)) return;
         if(window!=lastWindow || pid!=lastPid)
         {
             StopMeter();
@@ -102,8 +124,14 @@ public partial class MainWindow
                 if(long.TryParse(e.Data,out long ticks) && ticks>0 && queue.Count<2048) queue.Enqueue(ticks/10000d);
             };
             meterChild.BeginOutputReadLine();
-            Hud.Reset(Path.GetFileNameWithoutExtension(path)+"  ·  Capture",0,false);
-            Hud.Clear("Waiting for game frames");
+            Hud.Reset(Path.GetFileNameWithoutExtension(path),0,false);
+            Hud.Clear("Esperando cuadros de la ventana");
+            Hud.Effects.Text=EffectsFor(path);
+            if(mode==Mode.Profile && string.Equals(exe,path,StringComparison.OrdinalIgnoreCase))
+            {
+                Hud.LimitLabel.Text=Plot.Target>0?$"Perfil {Plot.Target} FPS":"Sin límite de la app";
+                Hud.Effects.Text=ProfileEffects();
+            }
             PlaceHud(window);
             Hud.Show();
             lastSample=Environment.TickCount64;
@@ -133,10 +161,10 @@ public partial class MainWindow
         if(meterChild==null) return;
         if(GetForegroundWindow()!=lastWindow || meterChild.HasExited)
         {
-            if(meterChild.HasExited && meterChild.ExitCode!=0)
+            if(GetForegroundWindow()==lastWindow && meterChild.HasExited && meterChild.ExitCode!=0)
             {
                 muted=lastWindow;
-                Home.Notice.Text="Game capture unavailable. Try Measure instead.";
+                Home.Notice.Text="Captura no disponible. Probá Medir FPS.";
             }
             StopMeter();
             return;
@@ -146,9 +174,11 @@ public partial class MainWindow
             lastSample=Environment.TickCount64;
             Hud.Add(new Sample(0,interval));
         }
-        if(Environment.TickCount64-lastSample>3000 && Hud.Plot.Mean!=null) Hud.Clear("Waiting for game frames");
+        if(Environment.TickCount64-lastSample>3000 && Hud.Plot.Mean!=null) Hud.Clear("Esperando cuadros del juego");
         Hud.UpdateStats();
-        Hud.Detail.Text=(limitKey?"Ctrl + Alt + L   ·   Start Auto":"Limit shortcut busy")+"     /     Captured FPS";
+        if(Hud.Plot.Mean!=null) Hud.DataSource.Text="Captura · Windows";
+        else if(Environment.TickCount64-lastSample>3000) Hud.DataSource.Text="Sin captura · probá modo ventana";
+        Hud.Detail.Text=(limitKey?"Ctrl + Alt + L   Limitar":"Atajo ocupado")+"     ·     L3 + R3 + X   Ajustes";
     }
 
     void StopMeter()
@@ -156,7 +186,7 @@ public partial class MainWindow
         if(meterChild is not { } p) return;
         meterChild=null;
         Hud.Hide();
-        if(mode==Mode.Idle) timer.Stop();
+        if(PreviewAvailable) timer.Stop();
         try
         {
             p.StandardInput.Close();
@@ -169,11 +199,12 @@ public partial class MainWindow
     internal void LimitShortcut()
     {
         if(!IsEnabled || exiting) return;
+        DismissPad();
         var window=GetForegroundWindow();
         GetWindowThreadProcessId(window,out int pid);
         if(mode==Mode.Output && !windowWarp && pid==processId)
         {
-            EndOutput("Frame limit off");
+            EndOutput("Límite desactivado");
             lastWindow=0;
             muted=0;
             return;
@@ -184,8 +215,10 @@ public partial class MainWindow
         if(!Idle && !sameProfile && !(mode==Mode.Tracking && pid==processId && !recording)) return;
         try
         {
-            StartOutput(path,pid,0,auto:true);
+            var preset=SelectedLimit(path);
+            StartOutput(path,pid,preset.cap,auto:preset.auto,preferred:window);
             quickWindow=window;
+            RefreshControls();
             PlaceHud(window);
         }
         catch(Exception ex) { Home.Notice.Text=ex.Message; }

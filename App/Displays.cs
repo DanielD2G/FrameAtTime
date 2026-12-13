@@ -19,6 +19,8 @@ internal record Display(string Device, string Name, double Hertz, VrrState? Vrr)
     // Leave headroom below the refresh ceiling. This is a preset, not the panel's VRR range.
     public int? Cap => Hertz is >= 23 and <= 1003 ? (int)Math.Round(Hertz) - 3 : null;
     // Accept a rounded request for fractional modes (e.g. 119.88 / 2).
+    public int Maximum => Math.Min(1000,(int)Math.Round(Hertz,MidpointRounding.AwayFromZero));
+    public bool Supports(int rate,bool warp=false) => rate>=20 && rate<=Maximum && (!warp || Divisor(rate)>0);
     public int Divisor(int target) => target is <20 or >1000 ? 0 :
         Enumerable.Range(1,4).FirstOrDefault(n => Math.Round(Hertz/n,MidpointRounding.AwayFromZero) == target);
     public string FixedRates() => string.Join(", ",Enumerable.Range(1,4)

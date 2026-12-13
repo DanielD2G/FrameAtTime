@@ -39,16 +39,16 @@ public partial class MainWindow
     ContextMenu TrayMenu()
     {
         var menu=new ContextMenu {Placement=PlacementMode.MousePoint};
-        Item(menu,"Open library",()=>Restore(true),"LibraryIcon");
+        Item(menu,"Abrir biblioteca",()=>Restore(true),"LibraryIcon");
         if(mode!=Mode.Idle)
         {
-            Item(menu,"Show meter",()=>{ Restore(false); OpenMeter(); },"Pulse");
-            if(quickWindow==0) Item(menu,Hud.IsVisible?"Hide overlay":"Show overlay",ToggleOverlay,"Screen",HasShortcut?"Ctrl + Alt + F":"Busy");
-            Item(menu,"Stop session",()=>EndOutput("Session stopped"),"Power");
+            Item(menu,"Ver sesión",()=>{ Restore(false); OpenMeter(); },"Pulse");
+            if(quickWindow==0) Item(menu,Hud.IsVisible?"Ocultar HUD":"Mostrar HUD",ToggleOverlay,"Screen",HasShortcut?"Ctrl + Alt + F":"Ocupado");
+            Item(menu,"Detener sesión",()=>EndOutput("Sesión detenida"),"Power");
         }
-        else Switch(menu,"Show meter in games",meterEnabled,()=>SetMeter(!meterEnabled),"Pulse");
+        else Switch(menu,"Mostrar HUD en los juegos",meterEnabled,()=>SetMeter(!meterEnabled),"Pulse");
         menu.Items.Add(new Separator());
-        Item(menu,updates?.Pending==true?"Exit and update":"Exit Frame At Time",Quit,"Power");
+        Item(menu,updates?.Pending==true?"Salir y actualizar":"Salir de Frame At Time",Quit,"Power");
         return menu;
     }
 

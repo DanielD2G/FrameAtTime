@@ -20,6 +20,7 @@ public partial class Overlay : Window
     internal static extern bool UnregisterHotKey(nint hwnd, int id);
 
     readonly Queue<double> window = new();
+    readonly Queue<double> submitted=new();
     int drops, frames;
     double peakError;
     bool external;
@@ -44,35 +45,54 @@ public partial class Overlay : Window
         peakError = 0;
         SourceLabel.Text = name;
         Plot.Target = target;
-        Clear("Waiting for frames");
+        Effects.Text=DlssProfiles.Disabled;
+        LimitLabel.Text=target>0?$"Objetivo {target} FPS":"Sin límite";
+        Clear("Esperando cuadros");
     }
     internal void Clear(string message)
     {
         Plot.Reset(message);
         SourceLabel.Foreground = Brushes.Silver;
         window.Clear();
+        submitted.Clear();
+        DataSource.Text=message;
         Rate.Text = "— FPS";
         Timing.Text = "— ms";
-        Detail.Text = Plot.Target > 0 ? $"Target {Plot.Target} FPS" : "No target";
+        Detail.Text = Plot.Target > 0 ? $"Objetivo {Plot.Target} FPS" : "Sin límite";
     }
     internal void ChangeRate(int fps,bool force=false)
     {
         window.Clear();
+        submitted.Clear();
+        LimitLabel.Text=$"Objetivo {fps} FPS";
         peakError = 0;
         Plot.MarkChange(fps,force);
     }
     internal void Add(Sample sample)
     {
         ++frames;
+        if(external && sample.Ms>0 && double.IsFinite(sample.Ms))
+        {
+            submitted.Enqueue(sample.Ms);
+            if(submitted.Count>60) submitted.Dequeue();
+        }
         if (sample.Dropped == true) ++drops;
-        if (sample.Fault || sample.Dropped == true || (external && !sample.Shown.HasValue)) Plot.Fault();
-        // For a game, graph only actual display changes. A dropped present has no display interval.
-        if (external && !sample.Shown.HasValue) return;
+        if(external)
+        {
+            bool wasFallback=Plot.Submissions;
+            Plot.AddExternal(sample);
+            if(Plot.Submissions!=wasFallback) window.Clear();
+            if(!sample.Shown.HasValue) return;
+        }
+        else
+        {
+            if(sample.Fault || sample.Dropped==true) Plot.Fault();
+            Plot.Add(sample.Shown??sample.Ms);
+        }
         var interval = sample.Shown ?? sample.Ms;
         if (Plot.Target > 0) peakError = Math.Max(peakError,Math.Abs(interval-1000.0/Plot.Target));
         window.Enqueue(interval);
         if (window.Count > 180) window.Dequeue();
-        Plot.Add(interval);
     }
     internal void UpdateStats()
     {
@@ -81,21 +101,37 @@ public partial class Overlay : Window
     internal void RenderStats()
     {
         SourceLabel.Foreground = Plot.Stable ? (Brush)FindResource("ActiveSignal") : Brushes.Silver;
-        if (window.Count == 0)
-        {
-            if (frames > 0) Detail.Text = $"No display samples   ·   {drops} dropped";
-            return;
-        }
-        double ms = window.TakeLast(30).Average();
-        var sorted = window.ToArray();
+        bool fallback=external && (window.Count==0 || Plot.Submissions);
+        var intervals=fallback?submitted:window;
+        if(intervals.Count==0) return;
+        DataSource.Text=fallback?"Envíos · sin datos de pantalla":external?"Pantalla · medido":"Medido";
+        double ms = intervals.TakeLast(30).Average();
+        var sorted = intervals.ToArray();
         Array.Sort(sorted);
         double p99 = sorted[(int)Math.Ceiling(.99*sorted.Length)-1];
         Rate.Text = FormattableString.Invariant($"{1000/ms:0.0} FPS");
         Timing.Text = FormattableString.Invariant($"{ms:0.00} ms");
-        string tail = external ? $"{drops} dropped" : $"{frames:N0} samples";
-        Detail.Text = FormattableString.Invariant($"p99 {p99:0.00} ms   ·   {tail}") + (Plot.Target > 0 ? $"   ·   {Plot.Target} target" : "");
+        string tail = external ? $"{drops} descartados" : $"{frames:N0} muestras";
+        Detail.Text = FormattableString.Invariant($"p99 {p99:0.00} ms   ·   {tail}") + (Plot.Target > 0 ? $"   ·   objetivo {Plot.Target}" : "");
         Plot.InvalidateVisual();
     }
+    internal void OutputReading(double? game,double? capture,bool auto,int target,bool warp)
+    {
+        if(!IsVisible) return;
+        var output=Rate.Text;
+        var source=window.Count==0 || Plot.Submissions ? "Envíos" : "Pantalla";
+        if((game??capture) is double input && input>0)
+        {
+            Rate.Text=$"{input:0.0} FPS";
+            Timing.Text=$"{1000/input:0.00} ms";
+            SourceLabel.Text=game.HasValue?"Juego · PresentMon":"Captura · Windows";
+            DataSource.Text=$"{source}   {output}";
+        }
+        else SourceLabel.Text=source;
+        LimitLabel.Text=(auto?"Auto":"Fijo")+$"   {target} FPS";
+        if(warp) Effects.Text="Window Warp activo";
+    }
+
     internal void UpdatePanel(PanelTrace trace)
     {
         UpdateStats();

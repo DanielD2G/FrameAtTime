@@ -140,7 +140,7 @@ class Renderer {
     }
 public:
     explicit Renderer(RtxHost& h):host(h){}
-    void open(bool boost) {
+    void open(int boost) {
         ComPtr<IDXGIFactory6> factory;
         check(CreateDXGIFactory2(0,IID_PPV_ARGS(&factory)));
         ComPtr<IDXGIAdapter1> adapter;
@@ -183,7 +183,7 @@ public:
         wchar_t label[192];
         swprintf_s(label,L"Frame At Time    /    %ls    ·    %u × %u → 1280 × 720    ·    Reflex%ls    ·    %ux",
             host.quality==sl::DLSSMode::eDLAA?L"DLAA":host.useSR()?L"DLSS Quality":L"Native",
-            host.inputW,host.inputH,boost?L" + Boost":L"",host.multiplier);
+            host.inputW,host.inputH,boost<0?L" off":boost?L" + Boost":L"",host.multiplier);
         SetWindowTextW(window,label);
         ShowWindow(window,SW_SHOWNORMAL);
         SetForegroundWindow(window);
@@ -258,7 +258,7 @@ int main(int argc,char** argv) try {
     std::string_view profile=argv[1];
     int rate=std::atoi(argv[2]),factor=std::atoi(argv[3]),boost=std::atoi(argv[4]);
     const int seconds=argc==6?std::atoi(argv[5]):0;
-    if(rate<20 || rate>1000 || factor<1 || factor>6 || boost<0 || boost>1 ||
+    if(rate<20 || rate>1000 || factor<1 || factor>6 || boost< -1 || boost>1 || (boost<0 && factor>1) ||
         (argc==6 && (seconds<1 || seconds>3600)) ||
         (profile!="quality" && profile!="dlaa" && profile!="native")) return 1;
     static std::atomic<int> target;
@@ -276,7 +276,7 @@ int main(int argc,char** argv) try {
     RtxHost host(profile=="quality"?sl::DLSSMode::eMaxQuality:profile=="dlaa"?sl::DLSSMode::eDLAA:sl::DLSSMode::eOff,factor);
     host.initialize("3663d46e-87ee-42c0-ac67-164edf78009f");
     Renderer renderer(host);
-    renderer.open(boost!=0);
+    renderer.open(boost);
     Pacer pacer;
     std::puts("fps,time_s,interval_ms,sl_presented,input_w,input_h");
     std::fflush(stdout);
@@ -301,7 +301,7 @@ int main(int argc,char** argv) try {
     }
     renderer.wait();
     host.release();
-    std::fprintf(stderr,"Input %ux%u · Reflex · rendered %u · reported %u\n",host.inputW,host.inputH,count,total);
+    std::fprintf(stderr,"Input %ux%u · rendered %u · reported %u\n",host.inputW,host.inputH,count,total);
     if(seconds && (count<2 || (host.useFG() && total<=count))) return 5;
     return 0;
 } catch(const std::exception& ex) {

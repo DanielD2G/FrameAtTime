@@ -74,7 +74,7 @@ static class UiTest
     static extern bool SetForegroundWindow(nint hwnd);
     [DllImport("user32.dll")]
     static extern nint GetForegroundWindow();
-    public static int Run(int externalPid=0,string? replay=null,bool output=false,RtxOptions? rtx=null,bool warp=false,int finalRate=30,bool auto=false,bool home=false,bool games=false)
+    public static int Run(int externalPid=0,string? replay=null,bool output=false,RtxOptions? rtx=null,bool warp=false,int finalRate=30,bool auto=false,bool home=false,bool games=false,bool simulateFocus=false,bool captureOnly=false)
     {
         int result = 1;
         var thread = new Thread(() =>
@@ -83,10 +83,11 @@ static class UiTest
             app.InitializeComponent();
 
             var history=home ? new GameHistory(GameHistory.DefaultPath) :
-                auto || games ? new GameHistory(Path.Combine(AppContext.BaseDirectory,"test-history.json")) : null;
+                auto || games ? new GameHistory(Path.Combine(AppContext.BaseDirectory,$"test-{Guid.NewGuid():N}.json")) : null;
             string testGame=Path.Combine(AppContext.BaseDirectory,"FrameAtTime.Probe.exe");
             if(games) history!.Save(testGame);
-            var win = new MainWindow(history) { ShowActivated = false };
+            nint activeWindow=0;
+            var win = new MainWindow(history,simulateFocus?()=>activeWindow:null) { ShowActivated = false };
             win.Loaded += async (_,_) =>
             {
                 try
@@ -138,16 +139,21 @@ static class UiTest
                         async Task WaitFor(Func<bool> ok,string label)
                         {
                             for(int i=0;i<70 && !ok();i++) await Task.Delay(100);
-                            Console.WriteLine($"{label}  Focus {GetForegroundWindow()==game.MainWindowHandle} HUD {win.Hud.IsVisible}, auto {win.AutoLabel.Text}, meter {win.Watching}, frames {win.Hud.Frames}, {win.Home.Notice.Text}");
+                            Console.WriteLine($"{label}  Focus {(simulateFocus?"simulated":(GetForegroundWindow()==game.MainWindowHandle).ToString())} HUD {win.Hud.IsVisible}, auto {win.AutoLabel.Text}, meter {win.Watching}, frames {win.Hud.Frames}, {win.Home.Notice.Text}");
                             Assert(ok());
                         }
                         try
                         {
+                            for(int i=0;i<50 && game.MainWindowHandle==0;i++) { await Task.Delay(100); game.Refresh(); }
+                            if(simulateFocus) activeWindow=game.MainWindowHandle;
+                            else SetForegroundWindow(game.MainWindowHandle);
                             await WaitFor(()=>win.Watching && win.Hud.IsVisible && win.Hud.Frames>30,"Capture");
                             Capture("capture-meter",win.Hud);
                             win.Restore(true);
+                            if(simulateFocus) activeWindow=handle;
                             await WaitFor(()=>!win.Watching && !win.Hud.IsVisible,"Focus library");
-                            Assert(SetForegroundWindow(game.MainWindowHandle));
+                            if(simulateFocus) activeWindow=game.MainWindowHandle;
+                            else Assert(SetForegroundWindow(game.MainWindowHandle));
                             Click(win.HideButton);
                             await WaitFor(()=>win.Watching && win.Hud.Frames>10,"Focus game");
                             Assert(PostMessageW(handle,0x312,0x4641,0));
@@ -155,13 +161,36 @@ static class UiTest
                             Assert(PostMessageW(handle,0x312,0x4641,0));
                             await WaitFor(()=>win.Watching && win.Hud.IsVisible,"Show");
                             Assert(PostMessageW(handle,0x312,0x4642,0));
-                            await WaitFor(()=>!win.Watching && win.AutoLabel.Text=="Stop Auto" && win.Hud.Frames>=30,"Limit on");
+                            await WaitFor(()=>!win.Watching && win.AutoLabel.Text=="Detener Auto" && win.Hud.Frames>=30 && win.Hud.SourceLabel.Text.Contains("·"),"Limit on");
                             Assert(!win.IsVisible);
                             Capture("game-limit",win.Hud);
                             Assert(PostMessageW(handle,0x312,0x4642,0));
                             await WaitFor(()=>win.Watching && win.Idle && win.Hud.Frames>=10,"Limit off");
+                            var pad=new PadInput();
+                            void Send(ushort bits)
+                            {
+                                var action=pad.Read(0,bits,Environment.TickCount64,win.PadOpen);
+                                Assert(action!=PadAction.None);
+                                win.HandlePad(action);
+                                Assert(pad.Read(0,bits,Environment.TickCount64,win.PadOpen)==PadAction.None);
+                                pad.Read(0,0,Environment.TickCount64,win.PadOpen);
+                            }
+                            Send(0x4030);
+                            Assert(win.PadOpen && pad.Read(1,4096,Environment.TickCount64,true)==PadAction.None);
+                            Send(8); Send(8); Send(256);
+                            int fixedCap=Displays.ForWindow(game.MainWindowHandle).Maximum-5;
+                            await Task.Delay(250);
+                            Assert(win.Hud.CapValue.Text==$"{fixedCap} FPS");
+                            Capture("pad-controls",win.Hud);
+                            Send(4096);
+                            await WaitFor(()=>!win.PadOpen && !win.Watching && win.Plot.Target==fixedCap &&
+                                win.Hud.IsVisible && win.Hud.Frames>35 && !win.Hud.Rate.Text.Contains('—'),"Pad fixed limit");
+                            Send(0x4030); Send(256); Send(8192);
+                            Assert(!win.PadOpen && win.Plot.Target==fixedCap);
+                            Send(0x4030); Send(8); Send(4096);
+                            await WaitFor(()=>win.Watching && win.Idle && win.Hud.Frames>10,"Pad limit off");
                         }
-                        finally { game.StandardInput.Close(); await game.WaitForExitAsync(); await drain; }
+                        finally { activeWindow=0; game.StandardInput.Close(); await game.WaitForExitAsync(); await drain; }
                         await WaitFor(()=>!win.Watching && !win.Hud.IsVisible,"Game exited");
                         Assert(!win.IsVisible);
                         win.Restore(true);
@@ -178,10 +207,31 @@ static class UiTest
                         win.ShowHome();
                         await Task.Delay(100);
                         Capture("home");
+                        Assert(new RtxOptions() is {UsesReflex:false,Quality:2,Factor:1} && new RtxOptions().Args(60)=="native 60 1 -1");
+                        win.Hud.Reset("Missing DXGI",90,true);
+                        for(int i=0;i<12;i++) win.Hud.Add(new Sample(90,12.5));
+                        win.Hud.RenderStats();
+                        Assert(win.Hud.Rate.Text=="80.0 FPS" && win.Hud.DataSource.Text.StartsWith("Envíos") && win.Hud.Plot.Submissions && win.Hud.Plot.Mean==12.5 && !win.Hud.Plot.Stable);
+                        win.Hud.Add(new Sample(90,12.5,10));
+                        win.Hud.RenderStats();
+                        Assert(win.Hud.Rate.Text=="100.0 FPS");
+                        for(int i=0;i<4;i++) win.Hud.Add(new Sample(90,12.5));
+                        win.Hud.RenderStats();
+                        Assert(win.Hud.Rate.Text=="80.0 FPS");
+                        var demoGames=history!.Read().Where(g=>g.Name=="Assetto Corsa").ToList();
+                        if(demoGames.Count>0) {
+                            win.Home.LoadGames(demoGames,history.Bytes);
+                            await Task.Delay(150);
+                            Capture("library-docs");
+                            ChooseOption(win.Home.Kind,1);
+                            Assert(!win.Home.Adaptive);
+                            ChooseOption(win.Home.Kind,0);
+                            Assert(win.Home.Adaptive);
+                        }
                         Click(win.Home.Options);
                         await Task.Delay(180);
                         var menu=opened ?? throw new Exception("Library menu did not open");
-                        var help=menu.Items.OfType<MenuItem>().Single(i=>Equals(i.Header,"How it works"));
+                        var help=menu.Items.OfType<MenuItem>().Single(i=>Equals(i.Header,"Cómo funciona"));
                         help.RaiseEvent(new System.Windows.Input.MouseEventArgs(
                             System.Windows.Input.Mouse.PrimaryDevice,Environment.TickCount)
                             { RoutedEvent=UIElement.MouseEnterEvent });
@@ -227,7 +277,7 @@ static class UiTest
                         Assert(picker.ShowDialog()==true && picker.Files.SequenceEqual(new[]{testGame}));
                         var config=new RtxWindow(60,new RtxOptions()) {Owner=win};
                         config.ContentRendered+=(_,_)=>{
-                            Click(config.Latency);
+                            ChooseOption(config.Latency,2);
                             ChooseOption(config.Quality,1);
                             ChooseOption(config.Generation,2);
                             Capture("studio",config);
@@ -249,7 +299,7 @@ static class UiTest
                         win.Start(MainWindow.Mode.Clock);
                         await Task.Delay(1100);
                         Assert(win.Plot.Mean>0 && win.Meter.IsVisible);
-                        Assert(Math.Abs(win.ActualWidth-426)<2 && Math.Abs(win.ActualHeight-301)<2);
+                        Assert(Math.Abs(win.ActualWidth-526)<2 && Math.Abs(win.ActualHeight-366)<2);
                         Capture("meter-home");
                         Click(win.ReturnHome);
                         Assert(win.Idle && win.Home.IsVisible);
@@ -270,61 +320,78 @@ static class UiTest
                         win.CreateTray();
                         string path = Path.Combine(AppContext.BaseDirectory,"FrameAtTime.Probe.exe");
                         win.ArmAuto(path);
-                        Assert(!win.ApplyButton.IsEnabled && win.AutoLabel.Text=="Cancel");
+                        Assert(!win.ApplyButton.IsEnabled && win.AutoLabel.Text=="Cancelar");
                         Click(win.AutoButton);
-                        Assert(win.Idle && win.Home.IsVisible && win.AutoLabel.Text=="Auto FPS");
-                        win.ArmAuto(path);
+                        Assert(win.Idle && win.Home.IsVisible && win.AutoLabel.Text=="Detener");
+                        win.ArmAuto(path,90);
                         await Task.Delay(300);
                         Capture("auto-wait");
-                        using var source = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path,"--source 120") {
+                        using var source = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path,"--source 90") {
                             UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true })!;
-                        var drain = source.StandardOutput.ReadToEndAsync();
+                        // Feed actual D3D11 Present intervals from the test renderer through
+                        // the same estimator as PresentMon without requiring an elevated ETW session.
+                        var intervals=new System.Collections.Concurrent.ConcurrentQueue<double>();
+                        var drain = Task.Run(async ()=>{
+                            while(await source.StandardOutput.ReadLineAsync() is string line)
+                                if(!captureOnly && double.TryParse(line.Split(',')[2],System.Globalization.CultureInfo.InvariantCulture,out var dt))
+                                    intervals.Enqueue(dt);
+                        });
+                        var feedback=new System.Windows.Threading.DispatcherTimer {Interval=TimeSpan.FromMilliseconds(100)};
+                        feedback.Tick+=(_,_)=>{while(intervals.TryDequeue(out double dt)) win.ObservePresent(dt);};
+                        feedback.Start();
                         try
                         {
                             for(int i=0;i<60 && win.Hud.Frames<60;i++) await Task.Delay(100);
                             Console.WriteLine(win.Stats.ToolTip);
-                            Assert(win.Hud.IsVisible && win.Hud.Frames>=60 && win.AutoLabel.Text=="Stop Auto");
+                            Assert(win.Hud.IsVisible && win.Hud.Frames>=60 && win.AutoLabel.Text=="Detener Auto");
                             async Task Watch(int seconds)
                             {
                                 for(int i=0;i<seconds;i++) {
                                     await Task.Delay(1000);
                                     Assert(win.Hud.IsVisible);
-                                    Console.WriteLine($"{win.Status.Text}  {win.Stats.Text}  {win.Hud.Detail.Text}");
+                                    Console.WriteLine($"{win.Status.Text}  {win.Stats.Text}  {win.Hud.Rate.Text}");
                                 }
                             }
                             await Watch(2);
                             win.ToTray();
-                            source.StandardInput.WriteLine(45);
+                            source.StandardInput.WriteLine(80);
                             await Watch(6);
                             Assert(!win.IsVisible);
                             win.Restore(false);
-                            Capture("auto-low");
-                            Capture("auto-low-overlay",win.Hud);
-                            Assert(win.Plot.Target==40 && win.Plot.Mean is >24 and <26);
-                            source.StandardInput.WriteLine(120);
-                            await Watch(12);
-                            Capture("auto-high");
-                            Capture("auto-high-overlay",win.Hud);
-                            Assert(win.Plot.Target==120 && win.Plot.Mean is >7 and <10);
-                            win.Target.Text = "30";
+                            Capture(captureOnly?"capture-low":"auto-low");
+                            Capture(captureOnly?"capture-low-overlay":"auto-low-overlay",win.Hud);
+                            Assert(win.Target.Text=="90" && !win.Hud.Rate.Text.Contains('—'));
+                            if(!captureOnly) Assert(win.Plot.Target==80 && win.Hud.Rate.Text.StartsWith("80"));
+                            else Assert(win.Plot.Target<=85);
+                            source.StandardInput.WriteLine(90);
+                            await Watch(8);
+                            Capture(captureOnly?"capture-high":"auto-high");
+                            Capture(captureOnly?"capture-high-overlay":"auto-high-overlay",win.Hud);
+                            if(captureOnly) { Assert(win.Plot.Target<=90 && !win.Hud.Rate.Text.Contains('—')); result=0; return; }
+                            Assert(win.Plot.Target==90 && win.Hud.Rate.Text.StartsWith("90"));
+                            ChooseOption(win.LimitType,1);
+                            win.Target.Text="30";
                             Click(win.ApplyButton);
                             await Watch(2);
-                            Assert(win.AutoLabel.Text=="Auto FPS" && win.Plot.Target==30 && win.Plot.Mean is >31 and <35);
-                            Click(win.AutoButton);
+                            Assert(win.AutoLabel.Text=="Detener" && win.Plot.Target==30 && win.Plot.Mean is >31 and <35);
+                            ChooseOption(win.LimitType,0);
+                            win.Target.Text="90";
+                            Click(win.ApplyButton);
                             await Watch(1);
-                            Assert(win.AutoLabel.Text=="Stop Auto" && win.Plot.Target==120);
+                            Assert(win.AutoLabel.Text=="Detener Auto" && win.Plot.Target==90);
                         }
                         finally
                         {
+                            feedback.Stop();
                             source.StandardInput.Close();
                             await source.WaitForExitAsync();
                             await drain;
                         }
                         await Task.Delay(800);
-                        Assert(!win.Hud.IsVisible && win.AutoLabel.Text=="Auto FPS");
+                        Assert(!win.Hud.IsVisible && win.AutoLabel.Text=="Detener");
                         var runs=history!.Read().Single().Runs;
-                        Assert(runs.Any(r=>r.Decisions.Contains(40)) && runs.Any(r=>r.Mode=="Paced"));
-                        win.Home.Runs.SelectedIndex=runs.FindIndex(r=>r.Decisions.Contains(40));
+                        Assert(runs.Any(r=>r.Decisions.Contains(80)) && runs.Any(r=>r.Mode=="Paced"));
+                        win.Home.Runs.SelectedIndex=runs.FindIndex(r=>r.Decisions.Contains(80));
                         await Task.Delay(200);
                         Capture("auto-library");
                         result=0;
@@ -390,7 +457,7 @@ static class UiTest
                         await source.WaitForExitAsync();
                         await drain;
                         await Task.Delay(1000);
-                        Assert(!win.Hud.IsVisible && win.Status.Text.Contains("stopped"));
+                        Assert(!win.Hud.IsVisible && win.Status.Text.Contains("detenida"));
                         Console.WriteLine("Live output, duplicate session guard and shutdown passed.");
                         result = 0;
                         return;
@@ -449,7 +516,7 @@ static class UiTest
                     Assert(win.Hud.IsVisible);
                     win.Target.Text = "0";
                     Click(win.ApplyButton);
-                    Assert(win.Status.Text.StartsWith("Enter"));
+                    Assert(win.Status.Text.StartsWith("Elegí"));
                     win.Target.Text = "60";
                     Click(win.ApplyButton);
                     await Task.Delay(1600);
@@ -479,7 +546,7 @@ static class UiTest
                     };
                     driver.ShowDialog();
                     await Task.Delay(300);
-                    Assert(win.Plot.Mean == null && win.Status.Text.StartsWith("NVIDIA profile"));
+                    Assert(win.Plot.Mean == null && win.Status.Text.StartsWith("Perfil NVIDIA"));
                     Capture("profile");
                     if (Displays.Read() is [{ Vrr: not null }])
                     {

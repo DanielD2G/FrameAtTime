@@ -1,5 +1,6 @@
 using FrameAtTime;
 
+if (args is ["games-sim"]) return UiTest.Run(games:true,simulateFocus:true);
 if (args is ["games"]) return UiTest.Run(games:true);
 if (args is ["home"]) return UiTest.Run(home:true);
 if (args is ["history-import",var game,var hz,.. var files]) return HistoryTest.Import(game,hz,files);
@@ -8,6 +9,7 @@ if (args is ["session",var csvPath,var rateText,var startText,var endText])
     return OfflineSession.Run(csvPath,int.Parse(rateText),int.Parse(startText),int.Parse(endText));
 if (args is ["ui"]) return UiTest.Run();
 if (args is ["output"]) return UiTest.Run(output:true);
+if (args is ["auto-capture"]) return UiTest.Run(auto:true,captureOnly:true);
 if (args is ["auto"]) return UiTest.Run(auto:true);
 if (args is ["window-warp"]) return UiTest.Run(output:true,warp:true);
 if (args is ["rtx",var quality,var multiplier,var boost])
@@ -53,6 +55,23 @@ if (args.Length == 0)
     if(requested.Apply(1,4)!=new DlssValues(1,2,1,2,3) ||
         requested.Apply(2,1)!=new DlssValues(1,4,null,null,null) || requested.Apply(0,1)!=requested)
         throw new Exception("NGX settings");
+    if(new RtxOptions() is not {Quality:2,Factor:1,UsesReflex:false} || new RtxOptions().Args(60)!="native 60 1 -1")
+        throw new Exception("Effects must start disabled");
+    var pad=new PadInput();
+    if(pad.Read(0,0x30,0,false)!=PadAction.None || pad.Read(0,0x4030,10,false)!=PadAction.Toggle ||
+        pad.Read(0,0x4030,20,true)!=PadAction.None || pad.Read(1,4096,22,true)!=PadAction.None ||
+        pad.Read(0,256,40,true)!=PadAction.Less || pad.Read(0,256,260,true)!=PadAction.None ||
+        pad.Read(0,256,450,true)!=PadAction.Less || pad.Read(0,4096,500,true)!=PadAction.Apply ||
+        pad.Read(0,8192,600,true)!=PadAction.Cancel) throw new Exception("Controller gesture");
+    var gameFps=new GameTelemetry();
+    for(int i=0;i<39;++i) if(gameFps.Add(12.5)!=null) throw new Exception("Premature FPS estimate");
+    if(gameFps.Add(12.5)!=800 || gameFps.Current!=80 || gameFps.Add(double.NaN)!=null || gameFps.Current!=null)
+        throw new Exception("Game rate measurement");
+    var paced=new OutputStats();
+    for(int i=0;i<40;i++) paced.Read($"80,1,12.5,{(i+1)*125000},0,0,0,0,0,0,0,300,10000000,2,0,23,0,1,80");
+    if(paced.CaptureRate!=80 || paced.AutoInput!=80 || paced.SubmittedFps!=80 || paced.Gaps!=39)
+        throw new Exception("Missing display telemetry");
+    Console.WriteLine("Gamepad, effects defaults and independent FPS measurements passed.");
     var gpu=new RtxStats();
     if(gpu.Read("fps,time_s,interval_ms,sl_presented,input_w,input_h")!=null ||
        gpu.Read("60,0.3,NaN,2,853,480")!=null || gpu.Read("60,0.3,16.6,2,853,480") is not {Fps:60} ||

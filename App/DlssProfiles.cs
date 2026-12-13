@@ -17,11 +17,37 @@ internal record DlssValues(uint? Sr,uint? Quality,uint? Fg,uint? Mode,uint? Coun
 
 internal static class DlssProfiles
 {
+    internal const string Disabled="App · DLSS, Frame Gen, Reflex y Warp apagados";
     record Journal(string Name,DlssValues Original,DlssValues Previous,DlssValues Last);
     static string PathFor(string name) => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FrameAtTime","DLSS",
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(name)))+".json");
     public static bool Managed(string name) => File.Exists(PathFor(name));
+    internal static string ForGame(string file)
+    {
+        try
+        {
+            var directory=Path.GetDirectoryName(PathFor(""))!;
+            if(!Directory.Exists(directory) || !Directory.EnumerateFiles(directory,"*.json").Any()) return Disabled;
+            using var p=new Nvidia(file);
+            return Describe(p.Name);
+        }
+        catch(Exception) { return "Perfil NVIDIA sin verificar"; }
+    }
+    internal static string Describe(string name)
+    {
+        if(!Managed(name)) return Disabled;
+        try
+        {
+            var entry=JsonSerializer.Deserialize<Journal>(File.ReadAllText(PathFor(name)));
+            if(entry?.Name!=name) return "Perfil de NVIDIA sin verificar";
+            bool sr=entry.Last.Sr!=entry.Original.Sr || entry.Last.Quality!=entry.Original.Quality;
+            bool fg=entry.Last.Fg!=entry.Original.Fg || entry.Last.Mode!=entry.Original.Mode || entry.Last.Count!=entry.Original.Count;
+            return $"Perfil guardado · DLSS {(sr?"sí":"sin cambio")} · FG {(fg?"sí":"sin cambio")}";
+        }
+        catch(Exception ex) when(ex is IOException or JsonException or UnauthorizedAccessException)
+        { return "Perfil de NVIDIA sin verificar"; }
+    }
     public static void Change(string exe,string name,uint apps,int quality,int factor)
     {
         bool restore=quality==0 && factor==1;

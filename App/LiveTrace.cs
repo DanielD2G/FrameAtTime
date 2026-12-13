@@ -28,20 +28,27 @@ internal sealed class LiveTrace : IDisposable
         Environment.SpecialFolder.LocalApplicationData),"FrameAtTime","Captures",$"live-{id:N}.csv");
     static string EventName(Guid id) => $@"Local\FrameAtTime_Stop_{id:N}";
 
+    internal static bool CanTrace
+    {
+        get
+        {
+            using var identity = WindowsIdentity.GetCurrent();
+            var user = new WindowsPrincipal(identity);
+            return user.IsInRole(WindowsBuiltInRole.Administrator) ||
+                user.IsInRole(new SecurityIdentifier("S-1-5-32-559"));
+        }
+    }
+
     internal LiveTrace(int pid,bool benchmark,bool save=true)
     {
         stop = new(false,EventResetMode.ManualReset,EventName(token));
         try
         {
-            using var identity = WindowsIdentity.GetCurrent();
-            var user = new WindowsPrincipal(identity);
-            bool canTrace = user.IsInRole(WindowsBuiltInRole.Administrator) ||
-                user.IsInRole(new SecurityIdentifier("S-1-5-32-559"));
             if (!benchmark && !save)
                 pipe = new NamedPipeServerStream($"FrameAtTime_{token:N}",PipeDirection.In,1,
                     PipeTransmissionMode.Byte,PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
             var info = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,"FrameAtTime.exe")) {
-                UseShellExecute=true, Verb=canTrace ? "open" : "runas", WindowStyle=ProcessWindowStyle.Hidden,
+                UseShellExecute=true, Verb=CanTrace ? "open" : "runas", WindowStyle=ProcessWindowStyle.Hidden,
                 Arguments=$"--stream {pid} {token:N} {Environment.ProcessId} {(benchmark ? 30 : save ? 0 : -1)}"
             };
             worker = Process.Start(info) ?? throw new IOException("Could not start the performance monitor.");

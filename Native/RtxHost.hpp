@@ -59,14 +59,14 @@ public:
         if(useSR()) verify(slIsFeatureSupported(sl::kFeatureDLSS,adapter),"DLSS unavailable");
         if(useFG()) verify(slIsFeatureSupported(sl::kFeatureDLSS_G,adapter),"Frame Generation unavailable");
     }
-    void configure(unsigned w,unsigned h,bool boost) {
+    void configure(unsigned w,unsigned h,int reflex) {
         sl::ReflexState state{};
         verify(slReflexGetState(state),"Reflex state");
-        if (!state.lowLatencyAvailable) throw std::runtime_error("Low latency unavailable");
+        if (reflex>=0 && !state.lowLatencyAvailable) throw std::runtime_error("Low latency unavailable");
         sl::PCLOptions pcl{};
         pcl.idThread=GetCurrentThreadId();
         verify(slPCLSetOptions(pcl),"PCL options");
-        latency.mode=boost?sl::ReflexMode::eLowLatencyWithBoost:sl::ReflexMode::eLowLatency;
+        latency.mode=reflex<0?sl::ReflexMode::eOff:reflex?sl::ReflexMode::eLowLatencyWithBoost:sl::ReflexMode::eLowLatency;
         // Keep the driver cap off. The host paces simulation, independently
         // of the number of generated frames. Reflex manages queue depth.
         latency.frameLimitUs=0;
@@ -105,7 +105,7 @@ public:
     void marker(sl::PCLMarker m) { verify(slPCLSetMarker(m,*frame),"Reflex marker"); }
     void begin() {
         verify(slGetNewFrameToken(frame),"Frame token");
-        verify(slReflexSleep(*frame),"Reflex sleep");
+        if(latency.mode!=sl::ReflexMode::eOff) verify(slReflexSleep(*frame),"Reflex sleep");
         marker(sl::PCLMarker::eSimulationStart);
         marker(sl::PCLMarker::eControllerInputSample);
     }

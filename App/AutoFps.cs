@@ -2,122 +2,154 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
-using System.Windows.Media;
+using System.Collections.Generic;
 
 namespace FrameAtTime;
 
 public partial class MainWindow
 {
-    string outputName = "";
-    bool automatic;
-    long nextLookup;
-    (int pid, nint window) candidate;
-
-    void AutoState(bool active, bool waiting = false)
+    string outputName="";
+    bool automatic,waitingAuto;
+    int limitCeiling;
+    readonly Dictionary<string,(int cap,bool auto)> presets=new(StringComparer.OrdinalIgnoreCase);
+    void RememberLimit(int rate,bool adaptive)
     {
-        automatic = active;
-        AutoLabel.Text = waiting ? "Cancel" : active ? "Stop Auto" : "Auto FPS";
-        AutoButton.Foreground = active ? (Brush)FindResource("ActiveSignal") : Brushes.WhiteSmoke;
-        AutoButton.ToolTip = active ? "Stop automatic pacing" : "Automatically adjust paced output for a game window";
+        if(windowWarp) return;
+        presets[exe]=(rate,adaptive);
+        if(Home.Selected?.Path.Equals(exe,StringComparison.OrdinalIgnoreCase)==true)
+        {
+            Home.Cap.Text=rate.ToString();
+            Home.Adaptive=adaptive;
+        }
+    }
+    long nextLookup;
+    (int pid,nint window) candidate;
+
+    string ProfileEffects() => DlssProfiles.Describe(profile);
+
+    (int cap,bool auto) SelectedLimit(string path)
+    {
+        if(Home.Selected?.Path.Equals(path,StringComparison.OrdinalIgnoreCase)!=true) return presets.GetValueOrDefault(path,(0,true));
+        return (int.TryParse(Home.Cap.Text,out int rate) && rate is >=20 and <=1000?rate:0,Home.Adaptive);
     }
 
-    void AutoClick(object sender, RoutedEventArgs e)
+    void AutoState(bool active,bool waiting=false)
     {
-        if (automatic) { EndOutput("Auto FPS stopped"); return; }
-        if (mode == Mode.Output && !windowWarp)
+        automatic=active;
+        AutoLabel.Text=waiting?"Cancelar":active?"Detener Auto":"Detener";
+        AutoButton.ToolTip=waiting?"Cancelar la espera":"Finalizar la sesión y volver a la biblioteca";
+    }
+
+    void AutoClick(object sender,RoutedEventArgs e) => EndOutput("Sesión finalizada");
+
+    void ChangeLimit(int rate,bool adaptive)
+    {
+        if(mode!=Mode.Output || child==null || child.HasExited || outputDisplay==null)
+            throw new IOException("La sesión de salida terminó.");
+        if(!outputDisplay.Supports(rate,windowWarp) || adaptive && windowWarp)
+            throw new IOException($"Elegí entre 20 y {outputDisplay.Maximum} FPS.");
+        child.StandardInput.WriteLine((adaptive?"A":"")+rate);
+        limitCeiling=fps=rate;
+        Target.Text=rate.ToString();
+        AutoState(adaptive);
+        Plot.MarkChange(rate);
+        Hud.ChangeRate(rate);
+        RememberLimit(rate,adaptive);
+        if(adaptive) ShowAuto(null);
+        else Status.Text=$"Fijo · {rate} FPS   {outputName}";
+        RefreshControls();
+    }
+
+    void StartSelected()
+    {
+        if(!Home.Enable.IsEnabled || Home.Selected is not { } game) return;
+        if(mode==Mode.Waiting) { EndOutput("Espera cancelada"); return; }
+        if(!int.TryParse(Home.Cap.Text,out int rate) || rate is <20 or >1000)
+        {
+            Home.Notice.Text="Escribí un valor entre 20 y 1000 FPS.";
+            Home.Cap.Focus();
+            return;
+        }
+        bool auto=Home.Adaptive;
+        if(mode==Mode.Output && game.Path.Equals(exe,StringComparison.OrdinalIgnoreCase))
+        {
+            try { ChangeLimit(rate,auto); } catch(Exception ex) { Error(ex); }
+            return;
+        }
+        var games=Running(game.Path);
+        void StartOne(int id)
         {
             try
             {
-                child!.StandardInput.WriteLine("A");
-                AutoState(true);
-                ShowAuto(null);
+                if(id==0) ArmAuto(game.Path,rate,auto);
+                else StartOutput(game.Path,id,rate,auto:auto);
             }
-            catch (IOException) { EndOutput("Output stopped"); }
-            return;
+            catch(Exception ex) { Error(ex); }
         }
-        var m = Popup(sender);
-        if (mode == Mode.Profile)
-            Item(m,"Use " + Path.GetFileName(exe), () => ConfirmAuto(exe,processId));
-        Item(m,"Choose game executable…", () =>
+        if(games.Count<=1) StartOne(games.FirstOrDefault());
+        else
         {
-            if(FilePicker.Pick(this,".exe") is [var file]) ConfirmAuto(file,0);
-        },"Folder");
-        AddWindows(m,ConfirmAuto);
-        m.IsOpen = true;
+            var menu=Popup(Home.Enable);
+            foreach(int id in games) Item(menu,game.Name,()=>StartOne(id),"Game",id.ToString());
+            menu.IsOpen=true;
+        }
     }
 
-    void ConfirmAuto(string path,int id)
-    {
-        var source = id == 0 ? $"the next visible window of {path}" : $"{Path.GetFileName(path)} (PID {id})";
-        if (!Prompt.Confirm(this,"Auto FPS",$"Use Windows Graphics Capture for {source}?\n\nAuto adjusts a paced copy to the available frames and your display. The game keeps rendering independently. Use windowed SDR with V-Sync. Capture can add latency and GPU load. Only timing data is saved.\n\nStop Auto ends the session. Apply switches to a fixed output rate.","Start Auto")) return;
-        try
-        {
-            if (id == 0) ArmAuto(path);
-            else StartOutput(path,id,0,auto:true);
-        }
-        catch (Exception ex) { Error(ex); }
-    }
-
-    internal void ArmAuto(string path)
+    internal void ArmAuto(string path,int cap=0,bool auto=true)
     {
         Stop();
-        mode = Mode.Waiting;
-        ShowMeter();
+        mode=Mode.Waiting;
+        waitingAuto=auto;
+        limitCeiling=cap;
         Remember(path);
-        exe = Path.GetFullPath(path);
-        candidate = default;
-        nextLookup = 0;
-        AutoState(true,true);
+        exe=Path.GetFullPath(path);
+        candidate=default;
+        nextLookup=0;
+        AutoState(auto,true);
+        ShowMeter();
         Hud.Hide();
-        Hud.Reset("Auto FPS · Waiting",0,true);
-        Target.IsEnabled = ApplyButton.IsEnabled = false;
-        Target.Text = "Auto";
-        Status.Text = $"Waiting for {Path.GetFileName(path)}";
-        Status.ToolTip = exe;
-        Stats.Text = "Auto FPS  ·  Open the game in windowed mode";
-        Stats.ToolTip = "Waiting for a visible window with this exact executable path";
-        Plot.Target = 0;
-        Plot.Reset("You can minimize Frame At Time.\nSelect Cancel to stop waiting.");
+        Target.IsEnabled=ApplyButton.IsEnabled=false;
+        Target.Text=cap>0?cap.ToString():"Hz";
+        Status.Text=$"Esperando a {Path.GetFileName(path)}";
+        Status.ToolTip=exe;
+        Stats.Text=auto?"Auto · se ajustará al rendimiento del juego":"Límite fijo";
+        Stats.ToolTip="Se iniciará al detectar la ventana de este ejecutable.";
+        Plot.Target=0;
+        Plot.Reset("Abrí el juego en modo ventana o sin bordes.\nPodés minimizar Frame At Time.");
     }
 
     void FindAutoWindow()
     {
-        if (Environment.TickCount64 < nextLookup) return;
-        nextLookup = Environment.TickCount64 + 1000;
-        (int pid, nint window) match = default;
-        var processes = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe));
-        foreach (var p in processes)
+        if(Environment.TickCount64<nextLookup) return;
+        nextLookup=Environment.TickCount64+1000;
+        (int pid,nint window) match=default;
+        foreach(var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
         {
-            using (p)
+            using(p)
             {
                 try
                 {
-                    if (p.Id == Environment.ProcessId || p.MainWindowHandle == 0 ||
-                        !string.Equals(ExecutablePath.ForPid(p.Id),exe,StringComparison.OrdinalIgnoreCase)) continue;
-                    if (match.pid != 0) { match = (-1,0); continue; }
-                    match = (p.Id,p.MainWindowHandle);
+                    if(p.Id==Environment.ProcessId || p.MainWindowHandle==0 ||
+                       !string.Equals(ExecutablePath.ForPid(p.Id),exe,StringComparison.OrdinalIgnoreCase)) continue;
+                    if(match.pid!=0) { match=(-1,0); break; }
+                    match=(p.Id,p.MainWindowHandle);
                 }
-                catch (Exception ex) when (ex is Win32Exception or InvalidOperationException) { }
+                catch(Exception ex) when(ex is Win32Exception or InvalidOperationException) { }
             }
         }
-        if (match.pid < 0) { EndOutput("Multiple windows · Choose a PID in Auto FPS"); return; }
-        // Require the same window twice to skip transient launch screens.
-        if (match.pid != 0 && match == candidate)
+        if(match.pid<0) { EndOutput("Hay varias ventanas. Volvé a iniciar y elegí una."); return; }
+        if(match.pid!=0 && match==candidate)
         {
-            try { StartOutput(exe,match.pid,0,auto:true); }
-            catch (Exception ex) { EndOutput(ex.Message); }
+            try { StartOutput(exe,match.pid,limitCeiling,auto:waitingAuto); }
+            catch(Exception ex) { EndOutput(ex.Message); }
         }
-        candidate = match;
+        candidate=match;
     }
 
     void ShowAuto(double? input)
     {
-        var source = input is > 0 ? $"{input:0.#} FPS" : "Measuring";
-        int step = outputDisplay!.Divisor(fps);
-        bool below = input is > 0 && input < outputDisplay.Hertz/step*.97 &&
-            (step == 4 || Math.Round(outputDisplay.Hertz/(step+1),MidpointRounding.AwayFromZero) < 20);
-        var summary = below ? $"Auto  ·  Below {fps} FPS floor" : $"Auto  ·  {source} → {fps}";
-        Status.Text = $"{summary}  ·  {outputName}";
-        Hud.SourceLabel.Text = summary;
+        string source=input is >0?$"{input:0.#} FPS":"Midiendo…";
+        Status.Text=$"Auto   {source}   →   {fps} FPS   ·   {outputName}";
+        Status.ToolTip=$"Máximo {limitCeiling} FPS. El límite baja con la carga y se recupera cuando hay margen.";
     }
 }

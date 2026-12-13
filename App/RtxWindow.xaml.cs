@@ -5,10 +5,12 @@ using System.Windows;
 
 namespace FrameAtTime;
 
-internal record RtxOptions(int Quality=0, int Factor=1, bool Boost=false)
+internal record RtxOptions(int Quality=2, int Factor=1, bool Boost=false, bool Reflex=false)
 {
     public string Label => Quality switch {0=>"DLSS Quality",1=>"DLAA",_=>"Native"};
-    public string Args(int fps) => $"{(Quality switch {0=>"quality",1=>"dlaa",_=>"native"})} {fps} {Factor} {(Boost?1:0)}";
+    public bool UsesReflex => Reflex || Boost || Factor>1;
+    public string ReflexLabel => Boost?"Boost":UsesReflex?"On":"Off";
+    public string Args(int fps) => $"{(Quality switch {0=>"quality",1=>"dlaa",_=>"native"})} {fps} {Factor} {(Boost?1:UsesReflex?0:-1)}";
     static string Bundled => Path.Combine(AppContext.BaseDirectory,"RTX","FrameAtTime.RTX.exe");
     static string Runtime => File.Exists(Path.Combine(AppContext.BaseDirectory,"sq.version"))
         ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -60,10 +62,10 @@ public partial class RtxWindow : Window
     internal RtxOptions Options {get; private set;}
     readonly int fps;
     readonly bool profile;
-    internal RtxWindow(string name):this(0,new RtxOptions())
+    internal RtxWindow(string name):this(0,new RtxOptions(Quality:0))
     {
         profile=true;
-        Title="DLSS driver settings";
+        Title="Perfil DLSS de NVIDIA";
         Subtitle.Text=name;
         ReflexLabel.Visibility=Latency.Visibility=Visibility.Collapsed;
         ReflexRow.Height=new GridLength(0);
@@ -84,24 +86,31 @@ public partial class RtxWindow : Window
             Generation.Content=(Options.Factor==1?"Original":$"{Options.Factor}×")+"    ⌄";
             bool restore=Options.Quality==0 && Options.Factor==1;
             Run.IsEnabled=!restore || DlssProfiles.Managed(Subtitle.Text);
-            Run.Content=restore?"Restore original DLSS settings":"Save game profile";
-            Summary.Text="Requires in-game DLSS support";
-            Explanation.Text="Enable the corresponding feature in the game and restart after saving. Original restores the setting saved before your first change.";
+            Run.Content=restore?"Restaurar ajustes originales":"Guardar perfil";
+            Summary.Text="El juego debe admitir DLSS";
+            Explanation.Text="El juego debe tener la función activa. Reinicialo al guardar. Original restaura los valores anteriores a tu primer cambio.";
             return;
         }
         Quality.Content=Options.Label+"    ⌄";
-        Latency.IsChecked=Options.Boost;
+        Latency.Content=Options.ReflexLabel+"    ⌄";
+        Latency.ToolTip=Options.Factor>1?"Frame Generation requiere Reflex. Apagá la generación antes de desactivar Reflex.":"Solo para esta prueba";
         Generation.Content=(Options.Factor==1?"Off":$"{Options.Factor}×")+"    ⌄";
         Run.IsEnabled=RtxOptions.Installed;
-        Summary.Text=Run.IsEnabled ? $"Render {fps} FPS   ·   Requested output {fps*Options.Factor} FPS" : "RTX package missing";
-        Explanation.Text=!Run.IsEnabled ? "Install the optional NVIDIA runtime. See README for setup." :
-            "Runs our own scene. Apply changes the FPS limit. The graph tracks rendered frames." +
-            (Options.Factor>1 ? " Keep the scene focused. For a 120 Hz display, try "+(120/Options.Factor)+" FPS with this multiplier." : "");
+        Summary.Text=Run.IsEnabled ? $"Render {fps} FPS   ·   Salida solicitada {fps*Options.Factor} FPS" : "Falta el paquete RTX";
+        Explanation.Text=!Run.IsEnabled ? "Instalá el paquete opcional de NVIDIA según el README." :
+            "Solo afecta a la escena de prueba. El gráfico sigue los cuadros renderizados." +
+            (Options.Factor>1 ? " Mantené la escena en primer plano. A 120 Hz probá "+(120/Options.Factor)+" FPS con este multiplicador." : "");
     }
     void PickQuality(object sender,RoutedEventArgs args) =>
         MainWindow.Choose(Quality,profile?["Original","Quality","DLAA","Balanced","Performance"]:["DLSS Quality","DLAA","Native"],
             Options.Quality,i=>{ Options=Options with {Quality=i}; UpdateLabels(); });
-    void ToggleBoost(object sender,RoutedEventArgs args) { Options=Options with {Boost=Latency.IsChecked==true}; UpdateLabels(); }
+    void PickLatency(object sender,RoutedEventArgs args)
+    {
+        int offset=Options.Factor>1?1:0;
+        MainWindow.Choose(Latency,offset==1?["On","Boost"]:["Off","On","Boost"],
+            (Options.Boost?2:Options.UsesReflex?1:0)-offset,
+            i=>{ Options=Options with {Reflex=i+offset>0,Boost=i+offset==2}; UpdateLabels(); });
+    }
     void PickFrames(object sender,RoutedEventArgs args) =>
         MainWindow.Choose(Generation,[profile?"Original":"Off","2×","3×","4×","5×","6×"],Options.Factor-1,
             i=>{ Options=Options with {Factor=i+1}; UpdateLabels(); });

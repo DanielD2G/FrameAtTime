@@ -23,8 +23,8 @@ internal sealed class Updates
     Task<string>? checking;
     internal bool Pending => ready != null;
 
-    internal string Label => ready != null ? $"Update ready · v{ready.Version}" :
-        checking is { IsCompleted: false } ? "Checking for updates…" : $"Check for updates · v{manager.CurrentVersion}";
+    internal string Label => ready != null ? $"Actualización lista · v{ready.Version}" :
+        checking is { IsCompleted: false } ? "Buscando actualizaciones…" : $"Buscar actualizaciones · v{manager.CurrentVersion}";
 
     internal Updates(UpdateManager manager, IVelopackLocator locator)
     {
@@ -67,7 +67,7 @@ internal sealed class Updates
         try
         {
             var update = await manager.CheckForUpdatesAsync();
-            if (update == null) return $"Frame At Time v{manager.CurrentVersion} is up to date.";
+            if (update == null) return $"Frame At Time v{manager.CurrentVersion} está actualizado.";
             var target = update.TargetFullRelease;
             if (update.IsDowngrade || !Accept(target, manager.CurrentVersion!) || update.DeltasToTarget.Length > 0)
                 throw new InvalidDataException("Unexpected update metadata.");

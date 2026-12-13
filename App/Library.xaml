@@ -8,49 +8,63 @@
     <Grid.ColumnDefinitions><ColumnDefinition Width="218"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
     <Border Background="#15191D" BorderBrush="#262D33" BorderThickness="0,0,1,0" Padding="12,16,12,13">
       <DockPanel>
-        <DockPanel DockPanel.Dock="Top" Margin="10,0,0,12">
-          <Button Name="Add" DockPanel.Dock="Right" Style="{StaticResource Ghost}" Width="34" Height="32" Tag="{StaticResource Plus}" ToolTip="Add a game" AutomationProperties.Name="Add game"/>
-          <TextBlock Text="Library" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
-        </DockPanel>
+        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+          <TextBlock Text="Biblioteca" FontSize="18" FontWeight="SemiBold" Margin="10,1,0,14"/>
+          <Button Name="Add" Tag="{StaticResource Plus}" Height="36" Content="Añadir juego"/>
+        </StackPanel>
         <StackPanel DockPanel.Dock="Bottom">
           <TextBlock Name="Storage" Style="{StaticResource CaptionText}" Margin="11,10,0,14" FontSize="12"/>
           <Border Height="1" Background="{StaticResource BorderBrush}" Margin="8,0,8,8"/>
-          <Button Name="OpenMeter" Style="{StaticResource Nav}" Tag="{StaticResource Pulse}" Content="Open meter"/>
-          <Button Name="Options" Style="{StaticResource Nav}" Tag="{StaticResource Sliders}" Content="Menu"/>
+          <Button Name="OpenMeter" Style="{StaticResource Nav}" Tag="{StaticResource Pulse}" Content="Perfil NVIDIA"/>
+          <Button Name="Options" Style="{StaticResource Nav}" Tag="{StaticResource Sliders}" Content="Ajustes y pruebas"/>
         </StackPanel>
         <ListBox Name="Games" SelectionChanged="SelectGame"/>
       </DockPanel>
     </Border>
     <Grid Grid.Column="1" Margin="24,18,24,12">
-      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <DockPanel x:Name="GameHeading">
         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" Margin="10,0,0,0">
-          <Button x:Name="MeasureButton" Tag="{StaticResource Pulse}" Content="Measure" Width="102" ToolTip="Measure displayed FPS with PresentMon. Windows may request permission."/>
-          <Button Name="Enable" Tag="{StaticResource Play}" Content="Use Auto" Width="103" Style="{StaticResource Primary}" Margin="8,0,0,0" ToolTip="Start automatic pacing for this game"/>
-          <Button Name="More" Width="36" Margin="8,0,0,0" Style="{StaticResource Ghost}" ToolTip="Game actions" AutomationProperties.Name="Game actions">
-            <Path Stroke="#D1D9DC" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M1 1 h0.1 M7 1 h0.1 M13 1 h0.1"/>
-          </Button>
+          <Button x:Name="MeasureButton" Tag="{StaticResource Pulse}" Content="Medir FPS" Width="119" ToolTip="Medí el juego con PresentMon. Windows puede pedir permiso."/>
+          <Button Name="More" Width="102" Margin="8,0,0,0" Content="Opciones  ▾"/>
         </StackPanel>
         <StackPanel VerticalAlignment="Center">
           <TextBlock Name="GameTitle" FontSize="24" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
           <TextBlock Name="GamePath" Style="{StaticResource CaptionText}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
         </StackPanel>
       </DockPanel>
-      <Grid Name="Dashboard" Grid.Row="1" Margin="0,18,0,0">
+      <Border Name="LimitBar" Grid.Row="1" Background="{StaticResource Panel}" CornerRadius="13" BorderThickness="1" BorderBrush="#303B41" Padding="18,12" Margin="0,16,0,0">
+        <StackPanel>
+          <DockPanel>
+            <TextBlock Name="EffectsLabel" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{StaticResource Muted}" FontSize="13" ToolTip="Estado de Frame At Time. Los ajustes internos del juego son independientes."/>
+            <TextBlock Name="StateLabel" FontWeight="SemiBold" FontSize="16" TextTrimming="CharacterEllipsis"/>
+          </DockPanel>
+          <DockPanel Margin="0,11,0,9">
+            <Button Name="Enable" DockPanel.Dock="Right" Content="Activar límite" Width="152" Style="{StaticResource Primary}" Margin="8,0,0,0"/>
+            <Button Name="StopLimit" DockPanel.Dock="Right" Content="Detener" Width="88" Visibility="Collapsed"/>
+            <Button Name="Kind" Width="135" Content="Automático   ▾" ToolTip="Elegí el modo de salida"/>
+            <TextBlock Name="CapCaption" Foreground="{StaticResource Muted}" Text="Máximo" Margin="16,0,9,0" VerticalAlignment="Center"/>
+            <TextBox Name="Cap" Width="64" MaxLength="4" FontSize="16" TextAlignment="Center" AutomationProperties.Name="FPS del límite"/>
+            <TextBlock Text="FPS" Margin="8,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource Muted}"/>
+          </DockPanel>
+          <TextBlock Name="LimitHelp" Style="{StaticResource CaptionText}" FontSize="13" TextWrapping="Wrap"/>
+        </StackPanel>
+      </Border>
+      <Grid Name="Dashboard" Grid.Row="2" Margin="0,14,0,0">
         <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height=".53*" MinHeight="104"/></Grid.RowDefinitions>
         <Border Background="{StaticResource Panel}" CornerRadius="13" BorderThickness="1" BorderBrush="#272F36" Padding="18,14,18,12">
           <DockPanel>
             <UniformGrid DockPanel.Dock="Top" Columns="3" Margin="0,0,0,14">
-              <StackPanel><TextBlock Style="{StaticResource CaptionText}" Text="Average FPS"/><TextBlock Name="Average" Style="{StaticResource Value}"/></StackPanel>
-              <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1,0,1,0" Padding="19,0" ToolTip="99% of displayed intervals are at or below this value. Rounded to 0.25 ms.">
-                <StackPanel><TextBlock Style="{StaticResource CaptionText}" Text="P99 frame time"/><TextBlock Name="P99" Style="{StaticResource Value}"/></StackPanel>
+              <StackPanel><TextBlock Style="{StaticResource CaptionText}" Text="FPS medios"/><TextBlock Name="Average" Style="{StaticResource Value}"/></StackPanel>
+              <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1,0,1,0" Padding="19,0" ToolTip="El 99 % de los intervalos de pantalla no supera este valor. Precisión de 0,25 ms.">
+                <StackPanel><TextBlock Style="{StaticResource CaptionText}" Text="Tiempo P99"/><TextBlock Name="P99" Style="{StaticResource Value}"/></StackPanel>
               </Border>
               <StackPanel Name="AutoInfo" Margin="20,0,0,0"><TextBlock Name="AutoTitle" Style="{StaticResource CaptionText}"/><TextBlock Name="AutoValue" Foreground="{StaticResource ActiveSignal}" Style="{StaticResource Value}"/></StackPanel>
             </UniformGrid>
             <Border Height="1" DockPanel.Dock="Top" Background="{StaticResource BorderBrush}"/>
             <DockPanel DockPanel.Dock="Top" Margin="0,12,0,7">
               <TextBlock Name="TimelineLabel" DockPanel.Dock="Right" Style="{StaticResource CaptionText}" FontSize="12" VerticalAlignment="Center"/>
-              <TextBlock Text="Displayed FPS" FontWeight="SemiBold" FontSize="13"/>
+              <TextBlock Name="ChartTitle" Text="FPS en pantalla" FontWeight="SemiBold" FontSize="13"/>
             </DockPanel>
             <TextBlock DockPanel.Dock="Bottom" Name="Decision" Style="{StaticResource CaptionText}" FontSize="12" Margin="0,9,0,0" TextTrimming="CharacterEllipsis"/>
             <local:TrendGraph x:Name="Chart"/>
@@ -58,11 +72,11 @@
         </Border>
         <DockPanel Grid.Row="1" Margin="0,17,0,7">
           <TextBlock Name="RunCount" DockPanel.Dock="Right" Style="{StaticResource CaptionText}" VerticalAlignment="Center"/>
-          <TextBlock Text="Recent sessions" FontWeight="SemiBold" FontSize="16"/>
+          <TextBlock Text="Últimas sesiones" FontWeight="SemiBold" FontSize="16"/>
         </DockPanel>
         <ListBox Grid.Row="2" Name="Runs" SelectionChanged="SelectRun"/>
       </Grid>
-      <StackPanel Name="Empty" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center">
+      <StackPanel Name="Empty" Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Center">
         <Border Height="72" Width="72" Background="{StaticResource Tint}" CornerRadius="22">
           <Viewbox Width="34" Height="34"><Path Data="{StaticResource Game}" Style="{StaticResource Symbol}" Stroke="{StaticResource ActiveSignal}"/></Viewbox>
         </Border>
@@ -70,7 +84,7 @@
         <TextBlock Name="EmptyCopy" Foreground="{StaticResource Muted}" FontSize="14" TextAlignment="Center" LineHeight="22" TextWrapping="Wrap" MaxWidth="375"/>
         <Button Name="GetStarted" Style="{StaticResource Primary}" Margin="0,22,0,0" Height="39" Width="150"/>
       </StackPanel>
-      <DockPanel Grid.Row="2" Margin="0,11,0,0">
+      <DockPanel Grid.Row="3" Margin="0,11,0,0">
         <TextBlock Name="KeyHint" DockPanel.Dock="Right" Foreground="#B8C8CF" FontSize="12" Margin="10,0,0,0"/>
         <TextBlock Name="Notice" Style="{StaticResource CaptionText}" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
       </DockPanel>

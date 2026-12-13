@@ -12,7 +12,7 @@ public partial class MainWindow
     RunSummary? summary;
     bool saveCsv;
     long checkpoint;
-    const string TrayHint="Closing keeps Frame At Time in the tray.";
+    const string TrayHint="Al cerrar, la app sigue en la bandeja.";
     internal bool Idle => mode==Mode.Idle && child==null && trace==null;
 
     void ConnectHome()
@@ -25,16 +25,25 @@ public partial class MainWindow
             else if(Home.Selected is { } game) SelectProfile(game.Path,Running(game.Path).FirstOrDefault());
             else Games(s,e);
         };
-        Home.MeasureButton.Click+=(_,_)=>MeasureGame();
-        Home.Enable.Click+=(_,_)=>{ if(Home.Selected is { } game) ConfirmAuto(game.Path,0); };
+        Home.MeasureButton.Click+=(s,e)=>{ if(mode==Mode.Output) MeasureClick(s,e); else MeasureGame(); };
+        Home.GameChanged+=SelectControls;
+        Home.Enable.Click+=(_,_)=>StartSelected();
+        Home.Cap.KeyDown+=(_,e)=>{ if(e.Key==System.Windows.Input.Key.Enter) { e.Handled=true; StartSelected(); } };
+        Home.Kind.Click+=(_,_)=>Choose(Home.Kind,["Automático","Fijo"],Home.Adaptive?0:1,i=>{
+            Home.Adaptive=i==0; RefreshControls();
+        });
+        Home.StopLimit.Click+=(_,_)=>EndOutput("Límite desactivado");
+        Hud.IsVisibleChanged+=(_,_)=>{
+            if(quickWindow==0 && mode!=Mode.Profile) HudButton.Content=Hud.IsVisible?"Ocultar HUD":"Mostrar HUD";
+        };
         Home.More.Click+=(_,_)=>{
             if(Home.Selected is not { } game) return;
             var menu=Popup(Home.More);
-            Item(menu,"NVIDIA profile…",()=>SelectProfile(game.Path,Running(game.Path).FirstOrDefault()),"Sliders");
-            Item(menu,"Import PresentMon CSV…",ImportHistory,"FileIcon");
+            Item(menu,"Perfil de NVIDIA…",()=>SelectProfile(game.Path,Running(game.Path).FirstOrDefault()),"Sliders");
+            Item(menu,"Importar CSV de PresentMon…",ImportHistory,"FileIcon");
             if(summary==null || !summary.Path.Equals(game.Path,StringComparison.OrdinalIgnoreCase))
-                Item(menu,"Remove from library…",()=>{
-                    if(!Prompt.Confirm(this,"Remove game",$"Remove {game.Name} and its session summaries? Saved profiles and CSV files will stay in place.","Remove")) return;
+                Item(menu,"Quitar de la biblioteca…",()=>{
+                    if(!Prompt.Confirm(this,"Quitar juego",$"¿Quitar {game.Name} y su historial? Se conservan los perfiles y archivos CSV.","Quitar")) return;
                     try { library?.Save(game.Path,forget:true); ShowHome(); } catch(Exception ex){ Error(ex); }
                 },"Trash").Foreground=(System.Windows.Media.Brush)FindResource("Danger");
             menu.IsOpen=true;
@@ -45,7 +54,7 @@ public partial class MainWindow
     {
         void Register(string path,int id) { Remember(path); ShowHome(path); }
         var menu=Popup(Home.Add);
-        Item(menu,"Choose game executable…",()=>{
+        Item(menu,"Elegir ejecutable…",()=>{
             if(FilePicker.Pick(this,".exe") is [var file]) Register(file,0);
         },"Folder");
         AddWindows(menu,Register);
@@ -75,7 +84,7 @@ public partial class MainWindow
     {
         if(Home.Selected is not { } game) return;
         var ids=Running(game.Path);
-        if(ids.Count==0) { Home.Notice.Text="Open the game first, then click Measure."; return; }
+        if(ids.Count==0) { Home.Notice.Text="Primero abrí el juego y después elegí Medir FPS."; return; }
         void Track(int id)
         {
             Stop();
@@ -85,10 +94,10 @@ public partial class MainWindow
             Plot.Target=0;
             Target.Text="—";
             Target.IsEnabled=ApplyButton.IsEnabled=false;
-            Status.Text="Measuring "+Path.GetFileName(exe);
+            Status.Text= "Midiendo "+Path.GetFileName(exe);
             Status.ToolTip=exe;
             MonitorGame(false);
-            if(trace==null) EndOutput("Measurement unavailable or cancelled");
+            if(trace==null) EndOutput("Medición cancelada o no disponible");
         }
         if(ids.Count==1) { Track(ids[0]); return; }
         var m=Popup(Home.MeasureButton);
@@ -113,7 +122,7 @@ public partial class MainWindow
         try
         {
             double hz=Displays.ForWindow(hwnd).Hertz;
-            Home.Notice.Text="Reading frame intervals…";
+            Home.Notice.Text="Leyendo tiempos de cuadro…";
             var runs=await Task.Run(()=>files.Select(file=>RunSummary.Import(game.Path,file,hz)).ToArray());
             foreach(var run in runs) library.Save(game.Path,run);
             ShowHome(game.Path);
@@ -132,7 +141,7 @@ public partial class MainWindow
         FinishHistory();
         if(library==null) return;
         Remember(path);
-        summary=new RunSummary(path,source,hz);
+        summary=new RunSummary(path,source,hz,live:true);
         checkpoint=Environment.TickCount64+30000;
     }
     void Checkpoint(bool force=false)
@@ -154,11 +163,12 @@ public partial class MainWindow
         Meter.Visibility=ReturnHome.Visibility=Visibility.Collapsed;
         Home.Visibility=Visibility.Visible;
         ResizeView(true);
+        AutoButton.Visibility=Visibility.Collapsed;
         Home.OpenMeter.Tag=FindResource(mode==Mode.Idle?"Game":"Pulse");
-        Home.OpenMeter.Content=mode==Mode.Idle?"Game profile":"Return to session";
-        Home.KeyHint.Text=(limitKey?"Ctrl + Alt + L   Limit":"Limit shortcut busy")+"     "+(HasShortcut?"Ctrl + Alt + F   HUD":"HUD shortcut busy");
-        Home.Notice.Text=updates?.Pending==true ? "Update ready. Choose Exit and update in the tray menu." :
-            mode==Mode.Idle ? TrayHint : "Session active   ·   "+Status.Text;
+        Home.OpenMeter.Content=mode==Mode.Idle?"Perfil NVIDIA":"Volver a la sesión";
+        Home.KeyHint.Text=(limitKey?"Ctrl + Alt + L   Límite":"Atajo de límite ocupado")+"     "+(HasShortcut?"Ctrl + Alt + F   HUD":"Atajo de HUD ocupado")+"     L3 + R3 + X   Menú";
+        Home.Notice.Text=updates?.Pending==true ? "Actualización lista. Elegí Salir y actualizar en la bandeja." :
+            mode==Mode.Idle ? TrayHint : "Sesión activa   ·   "+Status.Text;
         Checkpoint(true);
         try
         {
@@ -181,11 +191,12 @@ public partial class MainWindow
         Home.Visibility=Visibility.Collapsed;
         Meter.Visibility=ReturnHome.Visibility=Visibility.Visible;
         ResizeView(false);
+        RefreshControls();
     }
-    double homeWidth=940,homeHeight=644, meterWidth=426,meterHeight=301;
+    double homeWidth=980,homeHeight=700, meterWidth=526,meterHeight=366;
     void ResizeView(bool home)
     {
-        if((MinWidth>500)==home) return;
+        if((MinWidth>700)==home) return;
         if(WindowState==WindowState.Normal)
         {
             if(home) (meterWidth,meterHeight)=(Width,Height);
@@ -200,7 +211,7 @@ public partial class MainWindow
             Top=Math.Clamp(y-nextHeight/2,SystemParameters.VirtualScreenTop,
                 SystemParameters.VirtualScreenTop+Math.Max(0,SystemParameters.VirtualScreenHeight-nextHeight));
         }
-        MinWidth=home?808:426; MinHeight=home?552:301;
+        MinWidth=home?904:526; MinHeight=home?640:366;
         Width=nextWidth;
         Height=nextHeight;
     }

@@ -9,6 +9,8 @@ namespace FrameAtTime;
 
 public partial class Library : UserControl
 {
+    internal bool Adaptive=true;
+    internal event Action? GameChanged;
     public Library() => InitializeComponent();
     internal SavedGame? Selected => (Games.SelectedItem as ListBoxItem)?.Tag as SavedGame;
     internal GameRun? SelectedRun => (Runs.SelectedItem as ListBoxItem)?.Tag as GameRun;
@@ -28,8 +30,8 @@ public partial class Library : UserControl
             title.FontWeight=FontWeights.SemiBold;
             stack.Children.Add(title);
             var latest=game.Runs.FirstOrDefault();
-            var caption=Text(latest==null ? "No sessions" :
-                $"{latest.Fps:0.#} FPS   ·   {game.Runs.Count} session{(game.Runs.Count==1?"":"s")}",12,Muted);
+            var caption=Text(latest==null ? "Sin sesiones" :
+                $"{latest.Fps:0.#} FPS   ·   {game.Runs.Count} {(game.Runs.Count==1?"sesión":"sesiones")}",12,Muted);
             caption.Margin=new Thickness(0,3,0,0);
             stack.Children.Add(caption);
             var entry=new DockPanel();
@@ -40,8 +42,8 @@ public partial class Library : UserControl
             entry.Children.Add(stack);
             Games.Items.Add(new ListBoxItem {Content=entry,Tag=game,ToolTip=game.Path,Padding=new Thickness(10,10,10,10)});
         }
-        Storage.Text=$"History    {bytes/1024d:0.#} KiB";
-        Storage.ToolTip="Up to 64 games and 12 sessions per game. Separate CSV exports are excluded.";
+        Storage.Text=$"Historial    {bytes/1024d:0.#} KiB";
+        Storage.ToolTip="Hasta 64 juegos y 12 sesiones por juego. No incluye los CSV exportados.";
         if(games.Count>0) Games.SelectedIndex=Math.Max(0,games.FindIndex(g=>g.Path.Equals(focus,StringComparison.OrdinalIgnoreCase)));
         else ShowGame();
     }
@@ -50,19 +52,21 @@ public partial class Library : UserControl
     void ShowGame()
     {
         var game=Selected;
+        LimitBar.Visibility=game==null?Visibility.Collapsed:Visibility.Visible;
+        GameChanged?.Invoke();
         bool noData=game==null || game.Runs.Count==0;
         GameHeading.Visibility=game==null ? Visibility.Collapsed : Visibility.Visible;
         Dashboard.Visibility=noData ? Visibility.Collapsed : Visibility.Visible;
         Empty.Visibility=noData ? Visibility.Visible : Visibility.Collapsed;
-        EmptyTitle.Text=game==null ? "Your game library" : "Record your first session";
-        EmptyCopy.Text=game==null ? "Add a game to see its FPS history and the limit Auto would choose. Your session summaries stay on this PC." :
-            "Open the game and choose Measure for an estimate, or use Auto to record its actual decisions.";
-        GetStarted.Content=game==null ? "Add a game" : "Import CSV…";
+        EmptyTitle.Text=game==null ? "Tu biblioteca" : "Todavía no hay sesiones";
+        EmptyCopy.Text=game==null ? "Añadí el ejecutable del juego para ver los FPS en el HUD y guardar el historial en esta PC." :
+            "Abrí el juego y elegí «Medir FPS» para ver el rendimiento sin limitarlo. Activá el límite para registrar cómo se ajusta.";
+        GetStarted.Content=game==null ? "Añadir juego" : "Importar CSV…";
         Runs.Items.Clear();
         if(game==null) return;
         GameTitle.Text=game.Name;
         GameTitle.ToolTip=game.Name;
-        RunCount.Text=$"{game.Runs.Count} of 12 saved";
+        RunCount.Text=$"{game.Runs.Count} de 12 guardadas";
         GamePath.Text=Path.GetFileName(game.Path);
         GamePath.ToolTip=game.Path;
         foreach(var session in game.Runs)
@@ -77,7 +81,7 @@ public partial class Library : UserControl
                 row.Children.Add(label);
             }
             Cell(0,session.Started.LocalDateTime.ToString("dd MMM  HH:mm"));
-            Cell(1,session.Mode,Muted);
+            Cell(1,session.Mode switch {"Imported"=>"Importada","Measured"=>"Medición","Paced"=>"Fijo",_=>session.Mode},Muted);
             Cell(2,$"{session.Fps:0.#} FPS");
             Cell(3,session.Target<=0?"—":$"{(session.Decisions.Length>0?"Auto":"Est.")}  {session.Target} FPS",
                 session.Decisions.Length>0?(Brush)FindResource("ActiveSignal"):Muted);
@@ -89,19 +93,20 @@ public partial class Library : UserControl
     void SelectRun(object sender,SelectionChangedEventArgs e)
     {
         if(SelectedRun is not { } r) return;
+        ChartTitle.Text=r.Submitted?"FPS enviados · sin datos de pantalla":"FPS en pantalla";
         Average.Text=r.Fps.ToString("0.00");
         P99.Text=r.P99>=1000?"≥1,000 ms":$"{r.P99:0.##} ms";
-        AutoTitle.Text=r.Verdict;
+        AutoTitle.Text=r.Decisions.Length>0?"Último límite Auto":r.Target>0?"Auto sugerido":"Sin estimación";
         AutoValue.Text=r.Target>0?$"{r.Target} FPS":"—";
-        TimelineLabel.Text=$"{r.Frames:N0} intervals   ·   {r.Hertz:0.##} Hz   ·   {r.Duration}";
+        TimelineLabel.Text=$"{r.Frames:N0} intervalos   ·   {r.Hertz:0.##} Hz   ·   {r.Duration}";
         Decision.Text=r.Decisions.Length>0 ? "Auto   "+string.Join("  →  ",r.Decisions)+" FPS" :
-            r.Target<=0 ? "At least two seconds of source data and a known refresh rate are needed." :
-            "Estimated from this session. Existing FPS limits can affect the result.";
-        AutoInfo.ToolTip=Decision.ToolTip=r.Decisions.Length>0 ? "Last eight actual target changes, ending with the final Auto target." :
-            "Estimated final target using up to 120 seconds of observed input. Capture faults are unknown.";
+            r.Target<=0 ? "La estimación requiere dos segundos de datos y conocer la frecuencia del monitor." :
+            "Estimación de esta sesión. Los límites de FPS activos pueden afectar el resultado.";
+        AutoInfo.ToolTip=Decision.ToolTip=r.Decisions.Length>0 ? "Últimos ocho límites elegidos por Auto." :
+            "Estimación a partir de hasta 120 segundos de datos de entrada.";
         Chart.Run=r;
         Chart.InvalidateVisual();
-        Chart.ToolTip=$"{r.Events} dropped or irregular samples. Each graph point summarizes a time interval.";
+        Chart.ToolTip=$"{r.Events} muestras omitidas o irregulares. Cada punto resume un intervalo.";
     }
 }
 

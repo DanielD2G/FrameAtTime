@@ -13,7 +13,7 @@ static class HistoryTest
             var run=new RunSummary(path,"Measured",120);
             for(int i=0;i<90000;i++) run.Add(new Sample(0,1000d/45,1000d/45));
             var r=run.Snapshot()!;
-            if(r.Fps!=45 || r.P99!=22.25 || r.Trend.Length>64 || r.Estimate!=40 || r.Target!=40 || r.Decisions.Length!=0)
+            if(r.Fps!=45 || r.P99!=22.25 || r.Trend.Length>64 || r.Estimate!=45 || r.Target!=45 || r.Decisions.Length!=0)
                 throw new Exception("Wrong projection or graph");
             var auto=new RunSummary(path,"Auto",120);
             foreach(int rate in new[]{120,40,60,120})
@@ -21,6 +21,14 @@ static class HistoryTest
             var actual=auto.Snapshot()!;
             if(!actual.Decisions.SequenceEqual(new[]{120,40,60,120}) || actual.Estimate!=0)
                 throw new Exception("Auto decisions");
+            var fallback=new RunSummary(path,"Auto",120,live:true);
+            for(int i=0;i<160;i++) fallback.Add(new Sample(80,12.5),1,80);
+            var sent=fallback.Snapshot()!;
+            if(!sent.Submitted || sent.Target!=80 || sent.Fps!=80) throw new Exception("Missing DXGI history");
+            for(int i=0;i<160;i++) fallback.Add(new Sample(80,12.5,1000d/60),1,80);
+            var displayed=fallback.Snapshot()!;
+            if(displayed.Id!=sent.Id || displayed.Submitted || displayed.Fps!=60)
+                throw new Exception("Mixed display and submission times");
             history.Save(path,r);
             history.Save(path,r);
             if(history.Read().Single().Runs.Count!=1) throw new Exception("Duplicate checkpoints");

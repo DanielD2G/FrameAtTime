@@ -65,8 +65,12 @@ public:
     ~Pacer() { if (timer) CloseHandle(timer); }
 
     void wait(int fps, Session mode = Session::Unknown) noexcept {
+        waitForOutput(internalRate(fps, mode));
+    }
+    // Used by our own compositor for rates between integer refresh divisors.
+    void waitForOutput(int fps) noexcept {
         const Tick start = now();
-        const Tick due = cadence.next(start, hz, internalRate(fps, mode));
+        const Tick due = cadence.next(start, hz, fps);
         if (due <= start) return;
         // Leave a short margin for Windows scheduling and timer granularity.
         const Tick sleep = due - start - hz * 8 / 10000;

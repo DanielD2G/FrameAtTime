@@ -8,7 +8,7 @@ using System.Text.Json.Serialization;
 namespace FrameAtTime;
 
 internal record GameRun(Guid Id, DateTimeOffset Started, string Mode, double Hertz, int Seconds,
-    int Frames, double Fps, double P99, int[] Trend, int[] Decisions, int Estimate, int Events)
+    int Frames, double Fps, double P99, int[] Trend, int[] Decisions, int Estimate, int Events, bool Submitted=false)
 {
     [JsonIgnore] public int Target => Decisions.LastOrDefault(Estimate);
     [JsonIgnore] public string Verdict => Decisions.Length > 0 ? "Auto applied" : Estimate > 0 ? "Auto estimate" : "Insufficient data";
@@ -17,10 +17,13 @@ internal record GameRun(Guid Id, DateTimeOffset Started, string Mode, double Her
 
 internal record SavedGame(string Path, string Name, List<GameRun> Runs);
 
-internal sealed class RunSummary(string path, string mode, double hertz, DateTimeOffset? start = null)
+internal sealed class RunSummary(string path, string mode, double hertz, DateTimeOffset? start = null,bool live=false)
 {
     [DllImport("FrameAtTime.Advice.dll",CallingConvention=CallingConvention.Cdecl,ExactSpelling=true)]
     static extern int Recommend(uint milliHz, double[] rates, int count);
+    // Keep a separate, bounded aggregate when DXGI/ETW cannot report display times.
+    readonly RunSummary? submitted=live?new RunSummary(path,mode,hertz,start):null;
+    int attempts;
     readonly Guid id = Guid.NewGuid();
     readonly DateTimeOffset started = start ?? DateTimeOffset.Now;
     readonly int[] histogram = new int[4001]; // quarter milliseconds, final bucket is one second or more
@@ -35,6 +38,8 @@ internal sealed class RunSummary(string path, string mode, double hertz, DateTim
     public void Add(Sample sample, int captured=1, int applied=0)
     {
         if (!double.IsFinite(sample.Ms) || sample.Ms <= 0) return;
+        ++attempts;
+        submitted?.Add(sample with {Shown=sample.Ms},captured,applied);
         if (applied > 0 && decisions.LastOrDefault() != applied) {
             decisions.Add(applied);
             if (decisions.Count>8) decisions.RemoveAt(0);
@@ -66,6 +71,8 @@ internal sealed class RunSummary(string path, string mode, double hertz, DateTim
 
     public GameRun? Snapshot()
     {
+        if (submitted!=null && (frames<2 || frames<attempts*.1) && submitted.Snapshot() is { } fallback)
+            return fallback with {Id=id,Started=started,Submitted=true};
         if (frames<2 || displayMs<=0) return null;
         int remaining = (int)Math.Ceiling(frames*.99), p=0;
         while (p<histogram.Length-1 && (remaining-=histogram[p])>0) ++p;
