@@ -84,7 +84,7 @@ internal sealed class LiveTrace : IDisposable
         pipe.Connect(5000);
         using var stream=new StreamWriter(pipe);
         var session = $"FrameAtTime_{id:N}";
-        var timing = duration <= 0 ? "" : " --delay 5 --timed 30 --terminate_after_timed";
+        var timing = duration <= 0 ? "" : " --qpc_time --delay 5 --timed 30 --terminate_after_timed";
         ProcessStartInfo Command(string options) => new(Capture.Intel, $"--session_name {session} {options}") {
             UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true
         };

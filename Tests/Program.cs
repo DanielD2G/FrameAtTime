@@ -12,6 +12,9 @@ if (args is ["ui-shared"]) return UiTest.Run(shared:true);
 if (args is ["output"]) return UiTest.Run(output:true);
 if (args is ["output12"]) return UiTest.Run(output:true,dx12:true);
 if (args is ["auto"]) return UiTest.Run(auto:true);
+if (args is ["timing"]) return TimingTest.Bench(false);
+if (args is ["timing12"]) return TimingTest.Bench(true);
+if (args is ["hud-compare"]) return UiTest.Run(compare:true);
 if (args is ["inject"]) return InjectTest.Run(dx12:false);
 if (args is ["inject12"]) return InjectTest.Run(dx12:true);
 if (args is ["game",var gamePid,var phaseSeconds]) return InjectTest.Game(int.Parse(gamePid),int.Parse(phaseSeconds));
@@ -79,6 +82,7 @@ if (args is ["displays"])
 if (args.Length == 0)
 {
     UpdateTest.Policy();
+    TimingTest.Check();
     HistoryTest.Run();
     var oldSync = System.Text.Json.JsonSerializer.Deserialize<Profiles.SyncBackup>(
         """{"Original":{"Vsync":null,"Vrr":1},"Previous":{"Vsync":3,"Vrr":4},"Last":{"Vsync":2,"Vrr":4},"Divisor":2,"Target":60}""")!;

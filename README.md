@@ -39,13 +39,28 @@ Auto estimates capacity by excluding the time spent in its own wait. It lowers t
 
 History separates manual caps, Auto decisions and measurements. App-limited sessions and imports are excluded from recommendations. The app keeps up to 64 games, 12 sessions per game and 64 points per curve in `%LOCALAPPDATA%\FrameAtTime\history.json` with a 512 KiB size limit. Live data stays in memory without writing per-session CSV files.
 
+## Presentation timing
+
+Open **Menú y ajustes → Ritmo de presentación**. Settings last until app exit. The defaults are exact FPS, C++ and a 0.8 ms spin margin. Hover over the game statistics to inspect the p99 duration of Present calls, spin margin and number of recent advances. Games still running an older Pacer DLL retain basic limiting until restarted.
+
+- **Refresco fijo** matches divisors of the current refresh rate within 0.2%, such as 59.94 FPS for a 60 FPS target at 119.88 Hz. It leaves V-Sync unchanged.
+- **VRR** reserves 3 FPS below the rounded display maximum. Enable variable refresh separately.
+- **Espera adaptativa** varies the spin margin from 0.25 to 1.5 ms based on wake-up delays.
+- **Compensación experimental** advances recurring slow Present calls by at most 0.2 ms or 1% of a frame, whichever is smaller. A failed prediction suspends it for two seconds' worth of frames.
+- **Espera final en ensamblador** uses x64 assembly only for the final spin. All timing still uses QPC.
+
+With **Fijo** active, choose **Comparar HUD y latencia** and keep the same scene for 30 seconds. The HUD changes visibility twice and returns to its original state. Half a second on each side of the transitions is excluded. Open **Última comparación del HUD** for the results. Display intervals, Present call duration and time from Present to display are reported separately. The input estimate sums [PresentMon](https://github.com/GameTechDev/PresentMon/blob/v2.3.0/PresentMon/OutputThread.cpp) v1 `msSinceInput` and `msUntilDisplayed` for displayed frames with input. Physical input device and display delays are outside this estimate.
+
 ## Build and test
 
-Use Windows x64, .NET 8 SDK, Visual Studio 2022 with x64 C++ tools and the Windows SDK. The second command downloads and verifies [PresentMon](docs/PresentMon-LICENSE.txt) for optional external measurements. Windows may request permission to collect these. Graphics tests require a GPU and an interactive desktop.
+Use Windows x64, .NET 8 SDK, Visual Studio 2022 with x64 C++ tools and the Windows SDK. The first command downloads and verifies [PresentMon](docs/PresentMon-LICENSE.txt) for optional external measurements. Windows may request permission to collect these. Graphics tests require a GPU and an interactive desktop.
 
 ```powershell
-.\build.cmd
 .\Tests\Get-PresentMon.ps1
+.\build.cmd
+.\out\tests\Tests.exe timing
+.\out\tests\Tests.exe timing12
+.\out\tests\Tests.exe hud-compare
 .\out\tests\Tests.exe output
 .\out\tests\Tests.exe output12
 .\out\tests\Tests.exe inject
@@ -60,6 +75,8 @@ Use Windows x64, .NET 8 SDK, Visual Studio 2022 with x64 C++ tools and the Windo
 
 For a manual test, launch `.\out\FrameAtTime.exe` and then `.\out\FrameAtTime.Probe.exe --source12 120` in a separate terminal. Select the test window in Frame At Time. Enter 0 in the test terminal to exit the scene.
 
+`timing` and `timing12` compare timing modes and process CPU time at 60 FPS using both regular and [waitable DXGI swap chains](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_3/nf-dxgi1_3-idxgiswapchain2-getframelatencywaitableobject). Only the probe creates and waits on the one-frame queue before rendering. `hud-compare` checks the PresentMon report using the D3D12 probe.
+
 ## Engine integration
 
 Include [PacerClient.hpp](Native/PacerClient.hpp) and [FramePacer.hpp](Native/FramePacer.hpp). Place the compiled DLL next to your engine executable. Keep one client per window on its presentation thread. The host must explicitly opt in for an offline session. An unknown or protected session causes `connect` to return false.
@@ -72,7 +89,8 @@ client.connect(hwnd, frame_at_time::Session::OfflineOptIn);
 while (running) {
     render();
     client.beforePresent();
-    swapChain->Present(0, flags);
+    const HRESULT result = swapChain->Present(0, flags);
+    client.afterPresent(result);
 }
 ```
 

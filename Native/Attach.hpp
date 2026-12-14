@@ -67,16 +67,19 @@ inline Stream *streamFor(IDXGISwapChain *chain) noexcept {
 }
 
 inline thread_local int depth=0;
-inline void pace(IDXGISwapChain *chain,UINT flags) noexcept {
+inline Stream *pace(IDXGISwapChain *chain,UINT flags) noexcept {
     // Present1 can route through Present inside DXGI: pace the outermost call only.
-    if(depth!=1 || (flags & DXGI_PRESENT_TEST)) return;
-    if(Stream *stream=streamFor(chain)) stream->present();
+    if(depth!=1 || (flags & DXGI_PRESENT_TEST)) return nullptr;
+    auto *stream=streamFor(chain);
+    if(stream) stream->present();
+    return stream;
 }
 
 inline HRESULT STDMETHODCALLTYPE hookPresent(IDXGISwapChain *chain,UINT sync,UINT flags) {
     ++depth;
-    pace(chain,flags);
+    auto *stream=pace(chain,flags);
     const HRESULT hr=tableFor(chain).present(chain,sync,flags);
+    if(stream) stream->completed(hr==S_OK);
     --depth;
     return hr;
 }
@@ -84,8 +87,9 @@ inline HRESULT STDMETHODCALLTYPE hookPresent(IDXGISwapChain *chain,UINT sync,UIN
 inline HRESULT STDMETHODCALLTYPE hookPresent1(IDXGISwapChain1 *chain,UINT sync,UINT flags,
     const DXGI_PRESENT_PARAMETERS *parameters) {
     ++depth;
-    pace(chain,flags);
+    auto *stream=pace(chain,flags);
     const HRESULT hr=tableFor(chain).present1(chain,sync,flags,parameters);
+    if(stream) stream->completed(hr==S_OK);
     --depth;
     return hr;
 }

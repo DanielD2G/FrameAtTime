@@ -6,6 +6,11 @@ namespace FrameAtTime;
 internal class PresentCsv(int pid)
 {
     int id = -1, interval = -1, address = -1, display = -1, dropped = -1;
+    int qpc=-1, api=-1, untilDisplay=-1, input=-1;
+    internal long Timestamp { get; private set; }
+    internal double? PresentMs { get; private set; }
+    internal double? UntilDisplay { get; private set; }
+    internal double? InputToDisplay { get; private set; }
     string? chain;
     public double? Read(string line) => ReadFrame(line)?.Presented;
     public (double Presented, double? Displayed, bool? Dropped)? ReadFrame(string line)
@@ -18,6 +23,10 @@ internal class PresentCsv(int pid)
             address = Find("SwapChainAddress");
             display = Find("MsBetweenDisplayChange");
             dropped = Find("Dropped");
+            qpc=Find("QPCTime");
+            api=Find("msInPresentAPI");
+            untilDisplay=Find("msUntilDisplayed");
+            input=Find("msSinceInput");
             if (interval >= 0 && address >= 0) id = Find("ProcessID");
             return null;
         }
@@ -31,6 +40,16 @@ internal class PresentCsv(int pid)
         if (lost != true && display >= 0 && display < row.Length &&
             double.TryParse(row[display], NumberStyles.Float,CultureInfo.InvariantCulture,out double dt)
             && dt > 0 && double.IsFinite(dt)) shown = dt;
+        if(qpc>=0) {
+            double? ReadMs(int field) => field>=0 && field<row.Length &&
+                double.TryParse(row[field],NumberStyles.Float,CultureInfo.InvariantCulture,out double x) &&
+                x>=0 && double.IsFinite(x) ? x : null;
+            Timestamp=qpc<row.Length && long.TryParse(row[qpc],out var stamp)?stamp:0;
+            PresentMs=ReadMs(api);
+            UntilDisplay=lost!=true && shown.HasValue ? ReadMs(untilDisplay) : null;
+            // v1 uses zero when no input was associated with this frame.
+            InputToDisplay=ReadMs(input) is double age && age>0 ? age+UntilDisplay : null;
+        }
         return (ms,shown,lost);
     }
 }

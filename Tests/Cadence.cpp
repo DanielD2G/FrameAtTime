@@ -56,6 +56,48 @@ int main() {
     static_assert(internalRate(19, Session::OfflineOptIn) == 0);
     static_assert(internalRate(1001, Session::OfflineOptIn) == 0);
     constexpr Tick hz = 10'000'000;
+    assert(Cadence::fixedRate(60,119880)==59940);
+    assert(Cadence::fixedRate(30,119880)==29970);
+    assert(Cadence::fixedRate(70,120000)==0);
+    assert(Cadence::fixedRate(60,0)==0 && Cadence::fixedRate(0,120000)==0);
+    Cadence fractionalClock;
+    Tick stamp=0;
+    for(int i=0;i<=5994;++i) stamp=fractionalClock.next(stamp,hz,60,119880);
+    assert(stamp==100*hz);
+    assert(fractionalClock.next(stamp,hz,60)==stamp);
+    WakeMargin margin;
+    assert(margin.ticks(hz)==8000);
+    for(int i=0;i<500;++i) margin.observe(hz,100);
+    assert(margin.ticks(hz)==2500);
+    margin.observe(hz,hz);
+    assert(margin.ticks(hz)==15000);
+    PresentPattern pattern;
+    for(int i=0;i<80;++i) pattern.record(2500,hz,60);
+    assert(pattern.advance(hz,60)==0);
+    pattern.reset();
+    for(int i=0;i<70;++i) {
+        pattern.record(i%7==0?22000:2000,hz,60);
+        if (i<19) assert(pattern.advance(hz,60)==0);
+    }
+    assert(pattern.advance(hz,60)==hz/6000);
+    assert(pattern.advance(hz,240)<=hz/24000);
+    assert(pattern.advance(hz,30)==hz/5000);
+    auto miss=pattern;
+    const Tick correction=miss.advance(hz,60);
+    miss.record(2000,hz,60,correction);
+    for(int i=0;i<119;++i) {
+        miss.record(i%7==0?22000:2000,hz,60);
+        assert(!miss.advance(hz,60));
+    }
+    for(int i=0;i<70;++i) miss.record(i%7==0?22000:2000,hz,60);
+    assert(miss.advance(hz,60)>0);
+    pattern.record(22000,hz,60);
+    assert(pattern.advance(hz,60)==0);
+    pattern.record(hz,hz,60);
+    assert(pattern.advance(hz,60)==0);
+    for(int i=0;i<96;++i) pattern.record(1000+(i*i*131)%8000,hz,60);
+    assert(pattern.advance(hz,60)==0);
+    std::puts("Fractional clock, adaptive wake margin, bounded prediction and stall reset passed.");
     for (int fps = 20; fps <= 1000; ++fps) {
         Cadence c;
         Tick t = c.next(0, hz, fps);

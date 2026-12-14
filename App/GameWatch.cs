@@ -86,6 +86,7 @@ public partial class MainWindow
 
     void WatchGame(bool manual=false)
     {
+        if(comparing) return;
         if(exiting || !IsEnabled) return;
         var window=GetForegroundWindow();
         GetWindowThreadProcessId(window,out int pid);

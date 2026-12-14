@@ -45,16 +45,17 @@ public partial class MainWindow
             throw new IOException("La sesión de salida terminó.");
         if(!outputDisplay.Supports(rate))
             throw new IOException($"Elegí entre 20 y {outputDisplay.Maximum} FPS.");
-        if(adaptive!=automatic || !adaptive && limitCeiling!=rate)
+        if(adaptive!=automatic || !adaptive && (limitCeiling!=rate || fps!=pacing.Limit(rate,outputDisplay)))
             BeginHistory(exe,adaptive?"Auto":"Paced",outputDisplay.Hertz);
         confirmed=Plot.Limiting=Hud.Plot.Limiting=false;
-        renderer.Set(rate,adaptive);
+        SetPacing(rate,adaptive);
         lastSample=Environment.TickCount64;
-        limitCeiling=fps=rate;
+        limitCeiling=rate;
+        fps=ActiveLimit;
         Target.Text=rate.ToString();
         AutoState(adaptive);
-        Plot.MarkChange(rate);
-        Hud.ChangeRate(rate);
+        Plot.MarkChange(fps);
+        Hud.ChangeRate(fps);
         RememberLimit(rate,adaptive);
         Status.Text=outputName;
         RefreshControls();
@@ -140,6 +141,6 @@ public partial class MainWindow
     void ShowAuto()
     {
         StateLabel.Text=$"Auto · {fps} FPS";
-        StateLabel.ToolTip=$"Máximo {limitCeiling} FPS. El límite baja con la carga y se recupera cuando hay margen.";
+        StateLabel.ToolTip=$"Máximo {ActiveLimit} FPS. El límite baja con la carga y se recupera cuando hay margen.";
     }
 }

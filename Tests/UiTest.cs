@@ -111,7 +111,7 @@ static class UiTest
     static extern bool SetForegroundWindow(nint hwnd);
     [DllImport("user32.dll")]
     static extern nint GetForegroundWindow();
-    public static int Run(int externalPid=0,string? replay=null,bool output=false,bool auto=false,bool home=false,bool games=false,bool simulateFocus=false, bool shared=false,bool dx12=false)
+    public static int Run(int externalPid=0,string? replay=null,bool output=false,bool auto=false,bool home=false,bool games=false,bool simulateFocus=false, bool shared=false,bool dx12=false,bool compare=false)
     {
         int result = 1;
         var thread = new Thread(() =>
@@ -120,7 +120,7 @@ static class UiTest
             app.InitializeComponent();
 
             var history=home ? new GameHistory(GameHistory.DefaultPath) :
-                auto || games || output ? new GameHistory(Path.Combine(AppContext.BaseDirectory,$"test-{Guid.NewGuid():N}.json")) : null;
+                auto || games || output || compare ? new GameHistory(Path.Combine(AppContext.BaseDirectory,$"test-{Guid.NewGuid():N}.json")) : null;
             string testGame=Path.Combine(AppContext.BaseDirectory,"FrameAtTime.Probe.exe");
             if(games) history!.Save(testGame);
             nint activeWindow=0;
@@ -151,6 +151,41 @@ static class UiTest
                     ContextMenu? opened=null;
                     EventManager.RegisterClassHandler(typeof(ContextMenu),ContextMenu.OpenedEvent,
                         new RoutedEventHandler((sender,_)=>opened=(ContextMenu)sender));
+                    if(compare)
+                    {
+                        using var run=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(testGame,"--queue12 0 90") {
+                            UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true })!;
+                        var drain=run.StandardOutput.BaseStream.CopyToAsync(Stream.Null);
+                        try {
+                            await Task.Delay(900);
+                            win.StartOutput(testGame,run.Id,60);
+                            await Task.Delay(1600);
+                            Assert(win.Plot.Limiting && win.Stats.ToolTip?.ToString()?.Contains("p99")==true);
+                            bool visible=win.Hud.IsVisible;
+                            Click(win.MeterOptions);
+                            await Task.Delay(150);
+                            var item=opened!.Items.OfType<MenuItem>().Single(i=>i.Header.ToString()!.StartsWith("Comparar HUD"));
+                            opened.IsOpen=false;
+                            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                            bool switched=false;
+                            for(int i=0;i<300 && win.LastComparison==null;i++) {
+                                await Task.Delay(200);
+                                if(win.Hud.IsVisible!=visible) switched=true;
+                                if(i%25==0) Console.WriteLine(win.Notice.Text);
+                                if(!win.Notice.Text.StartsWith("Preparando") && !win.Notice.Text.StartsWith("Midiendo")) break;
+                            }
+                            Console.WriteLine(win.LastComparison??win.Notice.Text);
+                            Assert(win.LastComparison!=null && switched && win.Hud.IsVisible==visible && win.Plot.Limiting);
+                            Click(win.AutoButton);
+                            result=0;
+                        }
+                        finally {
+                            if(!run.HasExited) run.Kill();
+                            await run.WaitForExitAsync();
+                            await drain;
+                        }
+                        return;
+                    }
                     if(games)
                     {
                         win.CreateTray();
@@ -453,7 +488,21 @@ static class UiTest
                             win.StartOutput(path,plain.Id,60);
                             await Task.Delay(1400);
                             Assert(win.Plot.Limiting && win.Hud.Plot.Limiting && win.Plot.Mean is >15 and <18);
+                            Assert(win.Stats.ToolTip?.ToString()?.Contains("Present p99")==true);
+                            Click(win.MeterOptions);
+                            await Task.Delay(120);
+                            var pacing=opened!.Items.OfType<MenuItem>().Single(i=>Equals(i.Header,"Ritmo de presentación"));
+                            opened.IsOpen=false;
+                            pacing.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                            await Task.Delay(150);
+                            Capture("pacing-options",opened!);
+                            var option=opened!.Items.OfType<MenuItem>().Single(i=>Equals(i.Header,"Espera adaptativa"));
+                            opened.IsOpen=false;
+                            option.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                            await Task.Delay(500);
+                            Assert(win.Plot.Limiting && win.Plot.Mean is >15 and <18);
                             Click(win.AutoButton);
+                            win.ApplyPacing(default);
                             Assert(win.Idle && !win.Plot.Limiting && !win.Hud.Plot.Limiting);
                             await plain.WaitForExitAsync();
                             await plainLog;

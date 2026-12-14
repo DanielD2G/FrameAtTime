@@ -21,7 +21,7 @@ class Probe12 {
             check(fence->SetEventOnCompletion(completed,nullptr));
     }
 public:
-    void open(HWND window,ComPtr<IDXGISwapChain1>& chain,UINT& flags) {
+    void open(HWND window,ComPtr<IDXGISwapChain1>& chain,UINT& flags,bool waitable) {
         ComPtr<IDXGIFactory5> factory;
         ComPtr<ID3D12Device> device;
         check(CreateDXGIFactory2(0,IID_PPV_ARGS(&factory)));
@@ -40,7 +40,13 @@ public:
             desc.Flags=DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
             flags=DXGI_PRESENT_ALLOW_TEARING;
         }
-        check(factory->CreateSwapChainForHwnd(queue.Get(),window,&desc,nullptr,nullptr,&chain));
+        if(waitable) desc.Flags |= DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+        HRESULT result=factory->CreateSwapChainForHwnd(queue.Get(),window,&desc,nullptr,nullptr,&chain);
+        if(FAILED(result) && waitable) {
+            desc.Flags &= ~DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+            result=factory->CreateSwapChainForHwnd(queue.Get(),window,&desc,nullptr,nullptr,&chain);
+        }
+        check(result);
         check(chain.As(&swap));
         factory->MakeWindowAssociation(window,DXGI_MWA_NO_ALT_ENTER);
         D3D12_DESCRIPTOR_HEAP_DESC views{};

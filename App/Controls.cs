@@ -134,11 +134,17 @@ public partial class MainWindow
     void ShowLimitHint()
     {
         Notice.Text=ApplyButton.IsEnabled?"Pulsá Aplicar para confirmar los cambios.":
-            automatic?$"Auto · máximo {limitCeiling} FPS":"Límite fijo dentro del juego";
+            renderer is { SupportsTiming:false } && pacing.Settings(outputDisplay!)!=0?
+                "Límite básico activo. Reiniciá el juego para usar las mejoras.":
+            ActiveLimit!=limitCeiling?$"Margen VRR activo · máximo {ActiveLimit} FPS":
+            !automatic && pacing.EffectiveHz(fps,outputDisplay!)!=fps?
+                $"Refresco fijo · {pacing.EffectiveHz(fps,outputDisplay!):0.###} FPS":
+            automatic?$"Auto · máximo {ActiveLimit} FPS":"Límite fijo dentro del juego";
     }
 
     void ToggleHudClick(object sender,RoutedEventArgs e)
     {
+        CancelComparison();
         if(PreviewAvailable) SetMeter(!meterEnabled);
         else if(quickWindow!=0)
         {

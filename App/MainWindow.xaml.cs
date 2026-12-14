@@ -81,6 +81,7 @@ public partial class MainWindow : Window
     }
     internal void ToggleOverlay()
     {
+        CancelComparison();
         if(PadOpen) { DismissPad(); return; }
         if(Watching) { muted=lastWindow; StopMeter(); return; }
         if(PreviewAvailable && (Idle || muted==GetForegroundWindow() || GetForegroundWindow()!=hwnd && !Hud.IsVisible)) { muted=0; WatchGame(manual:true); return; }
@@ -228,6 +229,9 @@ public partial class MainWindow : Window
             else Item(m, "Detener seguimiento", () => SelectProfile(exe,processId));
         }
         m.Items.Add(new Separator());
+        if(Idle || mode==Mode.Output)
+            Item(m,"Ritmo de presentación",()=>PacingMenu((Button)sender),"Sliders","›");
+        ComparisonMenu(m);
         Item(m,"Pruebas y herramientas",()=>ToolsMenu((Button)sender,reference),"Sliders","›");
         if (updates != null) Item(m, updates.Label, CheckUpdates,"Download");
         Item(m,"Cómo funciona",()=>Prompt.Info(this,"Cómo funciona",
@@ -297,14 +301,15 @@ public partial class MainWindow : Window
         mode=Mode.Output;
         timer.Start();
         lastSample=Environment.TickCount64;
-        stream.Set(rate,auto);
+        SetPacing(rate,auto);
         processId=id;
         exe=path;
         ShowMeter();
         BeginHistory(path,auto?"Auto":"Paced",display.Hertz);
         ApplyButton.IsEnabled = Target.IsEnabled = true;
-        limitCeiling=fps=rate;
-        Target.Text = fps.ToString();
+        limitCeiling=rate;
+        fps=ActiveLimit;
+        Target.Text = rate.ToString();
         Plot.Target = fps;
         Plot.Reset("Esperando cuadros del juego…");
         Hud.Reset(Path.GetFileNameWithoutExtension(path)+" · Present",fps,false);
@@ -344,7 +349,7 @@ public partial class MainWindow : Window
         renderer!.Read((rate,interval)=>{
             if(rate==0 || (rate<0)!=automatic) return;
             int actual=Math.Abs(rate);
-            if(!automatic && actual!=limitCeiling || actual>limitCeiling) return;
+            if(!automatic && actual!=ActiveLimit || actual>ActiveLimit) return;
             if(!confirmed)
             {
                 confirmed=Plot.Limiting=Hud.Plot.Limiting=true;
@@ -628,6 +633,7 @@ public partial class MainWindow : Window
     }
     void Stop()
     {
+        CancelComparison();
         DismissPad();
         Plot.Limiting=Hud.Plot.Limiting=false;
         benchmarkSamples=null;
@@ -678,6 +684,8 @@ public partial class MainWindow : Window
             if(!renderer.Connected) { EndOutput("Sesión detenida · juego desconectado"); return; }
             renderer.Renew();
             DrainOutput();
+            UpdateCosts();
+            UpdateComparison();
             if(buffer.IsEmpty && Environment.TickCount64-lastSample>4000)
             {
                 EndOutput("Sesión detenida · el juego dejó de enviar cuadros");

@@ -31,9 +31,18 @@ class Scene {
     ComPtr<ID3D11RenderTargetView> target;
     Probe12 native12;
     UINT flags = 0;
+    HANDLE ready=nullptr;
+    void enableQueueWait() {
+        ComPtr<IDXGISwapChain2> swap;
+        DXGI_SWAP_CHAIN_DESC1 desc{};
+        if(SUCCEEDED(chain->GetDesc1(&desc)) && (desc.Flags&DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT)
+            && SUCCEEDED(chain.As(&swap)) && SUCCEEDED(swap->SetMaximumFrameLatency(1)))
+            ready=swap->GetFrameLatencyWaitableObject();
+        std::fprintf(stderr,"DXGI queue wait: %s\n",ready?"enabled":"unavailable");
+    }
 public:
     HWND handle() const { return window; }
-    void open(bool source, bool dx12) {
+    void open(bool source, bool dx12,bool waitable) {
         constexpr int w = 480, h = 132;
         RECT work{};
         SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
@@ -42,8 +51,9 @@ public:
             work.right - w - 32, work.bottom - h - 48, w, h);
         if (!window) std::exit(3);
         if (dx12) {
-            native12.open(window, chain, flags);
-            ShowWindow(window, SW_SHOWNORMAL);
+            native12.open(window, chain, flags,waitable);
+            if(waitable) enableQueueWait();
+            ShowWindow(window, waitable ? SW_SHOWNOACTIVATE : SW_SHOWNORMAL);
             return;
         }
         ComPtr<ID3D11Device> device;
@@ -74,14 +84,27 @@ public:
             desc.Flags = DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
             flags = DXGI_PRESENT_ALLOW_TEARING;
         }
-        check(factory->CreateSwapChainForHwnd(device.Get(), window, &desc, nullptr, nullptr, &chain));
+        if(waitable) desc.Flags |= DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+        HRESULT result=factory->CreateSwapChainForHwnd(device.Get(),window,&desc,nullptr,nullptr,&chain);
+        if(FAILED(result) && waitable) {
+            desc.Flags &= ~DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+            result=factory->CreateSwapChainForHwnd(device.Get(),window,&desc,nullptr,nullptr,&chain);
+        }
+        check(result);
+        if(waitable) enableQueueWait();
         factory->MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER);
         ComPtr<ID3D11Texture2D> buffer;
         check(chain->GetBuffer(0, IID_PPV_ARGS(&buffer)));
         check(device->CreateRenderTargetView(buffer.Get(), nullptr, &target));
-        ShowWindow(window, source ? SW_SHOWNORMAL : SW_SHOWNOACTIVATE);
+        ShowWindow(window, source && !waitable ? SW_SHOWNORMAL : SW_SHOWNOACTIVATE);
     }
     bool render(double time) {
+        // This probe owns the queue. Do not consume a game's waitable signal.
+        if(ready && WaitForSingleObjectEx(ready,100,FALSE)!=WAIT_OBJECT_0) {
+            std::fprintf(stderr,"DXGI queue wait: disabled after timeout or error\n");
+            CloseHandle(ready);
+            ready=nullptr;
+        }
         MSG msg;
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&msg);
         if (!IsWindow(window)) return false;
@@ -99,8 +122,8 @@ public:
         context->ClearView(target.Get(), mint, &bar, 1);
         return true;
     }
-    void present() { check(chain->Present(0, flags)); }
-    ~Scene() { if (window) DestroyWindow(window); }
+    HRESULT present() { return chain->Present(0, flags); }
+    ~Scene() { if(ready) CloseHandle(ready); if (window) DestroyWindow(window); }
 };
 
 #include "PacerClient.hpp"
@@ -110,8 +133,10 @@ int main(int argc, char** argv) {
     if (argc != 3 && argc != 4) return 1;
     // --plain/--plain12: a renderer without integration, for the injector tests.
     const bool plain12 = std::string_view(argv[1]) == "--plain12";
-    const bool dx12 = plain12 || std::string_view(argv[1]) == "--source12";
-    const bool source = !plain12 && (dx12 || std::string_view(argv[1]) == "--source");
+    const bool queue12=std::string_view(argv[1])=="--queue12";
+    const bool waitable=queue12 || std::string_view(argv[1])=="--queue";
+    const bool dx12 = plain12 || queue12 || std::string_view(argv[1]) == "--source12";
+    const bool source = !plain12 && (dx12 || waitable || std::string_view(argv[1]) == "--source");
     const bool plain = plain12 || std::string_view(argv[1]) == "--plain";
     const bool graphics = source || plain || std::string_view(argv[1]) == "--d3d";
     if (!graphics && std::string_view(argv[1]) != "--clock") return 1;
@@ -132,7 +157,7 @@ int main(int argc, char** argv) {
         }).detach();
     }
     Scene scene;
-    if (graphics) scene.open(source || plain, dx12);
+    if (graphics) scene.open(source || plain, dx12,waitable);
     PacerClient plugin;
     if(source && !plugin.connect(scene.handle(),Session::OfflineOptIn)) return 5;
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
@@ -151,7 +176,11 @@ int main(int argc, char** argv) {
             plugin.beforePresent();
         } else pacer.wait(rate, Session::OfflineOptIn);
         const auto timestamp = now();
-        if (graphics) scene.present();
+        if (graphics) {
+            const HRESULT hr=scene.present();
+            if(source) plugin.afterPresent(hr);
+            check(hr);
+        }
         if (previous == rate) {
             if (std::printf("%d,%.7f,%.7f\n", rate, double(timestamp-start)/hz,
                     (timestamp-last)*1000.0/hz) < 0) return 4;
