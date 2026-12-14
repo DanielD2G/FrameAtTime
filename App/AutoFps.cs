@@ -1,7 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
-using System.Windows;
 using System.Collections.Generic;
 
 namespace FrameAtTime;
@@ -26,18 +25,8 @@ public partial class MainWindow
     {
         if(!Idle || Home.Selected?.Path.Equals(path,StringComparison.OrdinalIgnoreCase)!=true) return presets.GetValueOrDefault(path,(0,true));
         if(draftAuto && !customCap) return (0,true);
-        return (int.TryParse(Target.Text,out int rate) && rate is >=20 and <=1000?rate:0,draftAuto);
+        return (TryReadTarget(out int rate)?rate:0,draftAuto);
     }
-
-    void AutoState(bool active,bool waiting=false)
-    {
-        automatic=active;
-        if(waiting) draftAuto=active;
-        AutoLabel.Text=waiting?"Cancelar":"Detener";
-        AutoButton.ToolTip=waiting?"Cancelar la espera":"Finalizar la sesión";
-    }
-
-    void AutoClick(object sender,RoutedEventArgs e) => EndOutput("Sesión finalizada");
 
     void ChangeLimit(int rate,bool adaptive)
     {
@@ -45,15 +34,16 @@ public partial class MainWindow
             throw new IOException("La sesión de salida terminó.");
         if(!outputDisplay.Supports(rate))
             throw new IOException($"Elegí entre 20 y {outputDisplay.Maximum} FPS.");
-        if(adaptive!=automatic || !adaptive && (limitCeiling!=rate || fps!=pacing.Limit(rate,outputDisplay)))
+        if(adaptive!=automatic || !adaptive && limitCeiling!=rate)
             BeginHistory(exe,adaptive?"Auto":"Paced",outputDisplay.Hertz);
         confirmed=Plot.Limiting=Hud.Plot.Limiting=false;
         SetPacing(rate,adaptive);
+        if(!adaptive) globalSession=false;
         lastSample=Environment.TickCount64;
         limitCeiling=rate;
         fps=ActiveLimit;
         Target.Text=rate.ToString();
-        AutoState(adaptive);
+        automatic=adaptive;
         Plot.MarkChange(fps);
         Hud.ChangeRate(fps);
         RememberLimit(rate,adaptive);
@@ -88,17 +78,15 @@ public partial class MainWindow
     {
         Stop();
         mode=Mode.Waiting;
-        waitingAuto=auto;
+        draftAuto=waitingAuto=auto;
         limitCeiling=cap;
         Remember(path);
         exe=Path.GetFullPath(path);
         candidate=default;
         nextLookup=0;
         connectionDeadline=0;
-        AutoState(auto,true);
         ShowMeter();
         Hud.Hide();
-        Target.IsEnabled=ApplyButton.IsEnabled=false;
         Target.Text=cap>0?cap.ToString():"Hz";
         Status.Text=Path.GetFileName(path);
         Status.ToolTip=exe;
@@ -141,6 +129,7 @@ public partial class MainWindow
     void ShowAuto()
     {
         StateLabel.Text=$"Auto · {fps} FPS";
-        StateLabel.ToolTip=$"Máximo {ActiveLimit} FPS. El límite baja con la carga y se recupera cuando hay margen.";
+        StateLabel.ToolTip=$"Máximo {ActiveLimit} FPS. Auto usa el tiempo de los cuadros lentos que se repiten (p95).\n"+
+            "Baja con la carga y vuelve a subir cuando el juego mantiene el ritmo.";
     }
 }

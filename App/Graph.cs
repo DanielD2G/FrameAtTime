@@ -34,7 +34,6 @@ public sealed class Graph : FrameworkElement
         get => limiting;
         set { if(limiting!=value) { limiting=value; InvalidateVisual(); } }
     }
-    // Active pacing is explicit. Diagnostics still use the timing thresholds.
     internal bool Highlighted => Limiting || Stable;
     internal void Fault() { state.Fault(); InvalidateVisual(); }
     readonly Queue<double> samples = new();
@@ -42,29 +41,12 @@ public sealed class Graph : FrameworkElement
     public int Target = 120;
     public double? Mean => samples.Count == 0 || afterChange == 0 ? null :
         samples.TakeLast(afterChange < 0 ? 120 : Math.Min(afterChange,120)).Average();
-    public void MarkChange(int target,bool force=false)
+    public void MarkChange(int target)
     {
-        if (Target == target && !force) return;
+        if (Target == target) return;
         Target = target;
         state.Reset();
         afterChange = samples.Count == 0 ? -1 : 0;
-    }
-    internal bool Submissions {get; private set;}
-    int missing;
-    // Do not mix display and Present intervals in the same curve. A few
-    // missing display timestamps are common when a swap chain starts up.
-    internal void AddExternal(Sample sample)
-    {
-        missing=sample.Shown.HasValue?0:missing+1;
-        bool fallback=missing>=4 || (missing>0 && (Submissions || samples.Count==0));
-        if(fallback!=Submissions)
-        {
-            Reset();
-            Submissions=fallback;
-        }
-        if(sample.Fault || sample.Dropped==true || !sample.Shown.HasValue) Fault();
-        if(fallback) Add(sample.Ms);
-        else if(sample.Shown is double shown) Add(shown);
     }
     public string Hint = "";
     public void Add(double ms)
@@ -77,8 +59,6 @@ public sealed class Graph : FrameworkElement
     public void Reset(string hint = "")
     {
         samples.Clear();
-        missing=0;
-        Submissions=false;
         state.Reset();
         afterChange = -1;
         Hint = hint;

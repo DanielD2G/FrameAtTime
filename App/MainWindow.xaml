@@ -1,30 +1,25 @@
 <Window x:Class="FrameAtTime.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:FrameAtTime"
- Title="Frame At Time" Width="488" Height="338" MinWidth="488" MinHeight="338" WindowStyle="None" AllowsTransparency="True" Background="Transparent" Foreground="{StaticResource Ink}" WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+ Title="Frame At Time" Width="488" Height="338" MinWidth="488" MinHeight="338" WindowStyle="None" Background="{StaticResource Base}" Foreground="{StaticResource Ink}" WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
   <WindowChrome.WindowChrome>
-    <WindowChrome CaptionHeight="38" GlassFrameThickness="0" ResizeBorderThickness="5" CornerRadius="0" UseAeroCaptionButtons="False"/>
+    <WindowChrome CaptionHeight="38" GlassFrameThickness="0" ResizeBorderThickness="5" CornerRadius="14" UseAeroCaptionButtons="False"/>
   </WindowChrome.WindowChrome>
   <Window.Resources>
     <Style x:Key="Tool" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
       <Setter Property="Width" Value="39"/><Setter Property="Height" Value="39"/>
       <Setter Property="Margin" Value="0,0,6,0"/><Setter Property="FontSize" Value="13"/>
     </Style>
-    <Style x:Key="Applied" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-      <Setter Property="Template"><Setter.Value>
-        <ControlTemplate TargetType="Button">
-          <Border Background="#1C332F" BorderThickness="1" BorderBrush="#31544B" CornerRadius="8">
-            <StackPanel HorizontalAlignment="Center" Orientation="Horizontal" VerticalAlignment="Center">
-              <Path Data="M0 5 L4 9 L12 1" StrokeThickness="1.6" Stroke="{StaticResource ActiveSignal}" VerticalAlignment="Center" Margin="0,0,5,0"/>
-              <TextBlock Text="Aplicado" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource ActiveSignal}"/>
-            </StackPanel>
-          </Border>
-        </ControlTemplate>
-      </Setter.Value></Setter>
+    <Geometry x:Key="StopIcon">M1 1 H11 V11 H1 Z</Geometry>
+    <Style x:Key="StopAction" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Background" Value="#392124"/>
+      <Setter Property="Foreground" Value="{StaticResource Danger}"/>
+      <Setter Property="BorderBrush" Value="#724043"/>
+      <Setter Property="Tag" Value="{StaticResource StopIcon}"/>
     </Style>
     <Style x:Key="Segment" TargetType="Button" BasedOn="{StaticResource Ghost}">
       <Setter Property="Height" Value="33"/><Setter Property="Width" Value="50"/>
     </Style>
   </Window.Resources>
-  <Border Background="{StaticResource WindowGlass}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="14">
+  <Border Background="{StaticResource Base}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="14">
     <Grid>
       <Grid.RowDefinitions>
         <RowDefinition Height="45"/><RowDefinition Height="47"/><RowDefinition Height="50"/>
@@ -47,7 +42,7 @@
         <Button Name="Pin" Click="TogglePin" Tag="{StaticResource PinIcon}" Style="{StaticResource Tool}" ToolTip="Mantener la ventana encima" AutomationProperties.Name="Fijar ventana"/>
         <Button Name="HudButton" Content="HUD" Click="ToggleHudClick" Width="51" Style="{StaticResource Tool}" AutomationProperties.Name="Mostrar FPS en el juego"/>
         <Border Width="1" Height="25" Margin="5,0,11,0" Background="{StaticResource BorderBrush}"/>
-        <DockPanel Name="RateControls">
+        <DockPanel>
           <Button Name="ApplyButton" DockPanel.Dock="Right" Content="Aplicar" Click="Apply" Width="92" Height="39" FontSize="14" Margin="8,0,0,0" Style="{StaticResource Primary}"/>
           <Border Name="Modes" CornerRadius="9" Padding="3" Background="#99000000" Width="106" Margin="0,0,8,0">
             <StackPanel Orientation="Horizontal">
@@ -62,10 +57,7 @@
         </DockPanel>
       </DockPanel>
       <DockPanel Grid.Row="2" Margin="17,4,17,0">
-        <Button Name="AutoButton" DockPanel.Dock="Right" Click="AutoClick" Padding="10,0" Height="29" Margin="10,0,0,0" Visibility="Collapsed">
-          <TextBlock Name="AutoLabel" Text="Detener"/>
-        </Button>
-        <StackPanel Name="SessionState" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
           <Ellipse Name="Indicator" Width="7" Height="7" Fill="#A3A3A3" Margin="0,1,7,0"/>
           <TextBlock Name="StateLabel" FontSize="13" Foreground="{StaticResource Muted}" Text="Sin límite"/>
         </StackPanel>
@@ -86,7 +78,12 @@
         <local:Graph x:Name="Plot" Grid.Row="1"/>
       </Grid>
       <local:Library x:Name="Home" Grid.Row="3" Margin="17,0"/>
-      <TextBlock Grid.Row="4" Margin="17,0" VerticalAlignment="Center" Name="Notice" FontSize="12" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+      <DockPanel Grid.Row="4" Margin="17,0">
+        <ToggleButton DockPanel.Dock="Right" Name="GlobalAuto" Content="Auto global" Click="GlobalAutoClick" Visibility="Collapsed"
+                      Foreground="{StaticResource Ink}" FontSize="12" FontWeight="SemiBold" Margin="12,0,0,0"
+                      ToolTip="Aplica Auto al juego en primer plano, incluso desde la bandeja. Puede cargar FrameAtTime.Pacer.dll. Usalo solo en juegos offline sin anticheat."/>
+        <TextBlock VerticalAlignment="Center" Name="Notice" FontSize="12" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+      </DockPanel>
     </Grid>
   </Border>
 </Window>

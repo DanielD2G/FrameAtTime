@@ -13,16 +13,15 @@ if ($actual -cne $Version) { throw "Expected version $Version, built $actual" }
 $files = [ordered]@{}
 foreach ($name in @(
     'FrameAtTime.exe', 'FrameAtTime.dll', 'FrameAtTime.Advice.dll', 'Velopack.dll', 'FrameAtTime.runtimeconfig.json',
-    'FrameAtTime.deps.json', 'FrameAtTime.Probe.exe', 'FrameAtTime.Pacer.dll',
-    'PresentMon-2.3.0-x64.exe'
+    'FrameAtTime.deps.json', 'FrameAtTime.Pacer.dll', 'PresentMon-2.3.0-x64.exe'
 )) {
     $files[$name] = Join-Path $out $name
 }
-foreach ($name in @('LICENSE','README.md','README.es.md','docs/PresentMon-LICENSE.txt','docs/Velopack-LICENSE.txt')) {
+foreach ($name in @('LICENSE','README.md','README.es.md','INYECTOR.md','docs/Velopack-LICENSE.txt','docs/PresentMon-LICENSE.txt')) {
     $files[$name] = Join-Path $root $name
 }
-foreach ($item in Get-ChildItem -LiteralPath "$root\docs" -File) {
-    if ($item.Extension -in '.png','.svg','.csv','.md') { $files["docs/$($item.Name)"] = $item.FullName }
+foreach ($name in @('FrameAtTime.svg','session.png','output30.png','auto-low.png','auto-high.png','auto.md','latencia.md')) {
+    $files["docs/$name"] = Join-Path "$root\docs" $name
 }
 foreach ($file in $files.Values) {
     if ((Get-Item -LiteralPath $file).Length -eq 0) { throw "Empty distribution file $file" }

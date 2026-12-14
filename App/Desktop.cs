@@ -39,12 +39,19 @@ public partial class MainWindow
     ContextMenu TrayMenu()
     {
         var menu=new ContextMenu {Placement=PlacementMode.MousePoint};
-        Item(menu,HistoryAvailable?"Ver historial":"Abrir Frame At Time",()=>Restore(true),"LibraryIcon");
-        if(mode!=Mode.Idle)
+        Item(menu,!Idle?"Ver historial":"Abrir Frame At Time",()=>Restore(true),"LibraryIcon");
+        if(watch.IsEnabled)
         {
-            if(HistoryAvailable) Item(menu,"Ver en vivo",()=>{ Restore(false); OpenMeter(); },"Pulse");
+            var toggle=Item(menu,"Auto global",()=>SetGlobalAuto(!globalEnabled),"Game");
+            toggle.IsCheckable=true;
+            toggle.IsChecked=globalEnabled;
+            toggle.ToolTip=GlobalAuto.ToolTip;
+        }
+        if(!Idle)
+        {
+            Item(menu,"Ver en vivo",()=>{ Restore(false); ShowMeter(); },"Pulse");
             if(quickWindow==0 && mode!=Mode.Waiting) Item(menu,Hud.IsVisible?"Ocultar HUD":"Mostrar HUD",ToggleOverlay,"Screen",HasShortcut?"Ctrl + Alt + F":"Ocupado");
-            Item(menu,"Detener sesión",()=>EndOutput("Sesión detenida"),"Power");
+            Item(menu,"Detener sesión",()=>StopForLaunch("Sesión detenida"),"Power");
         }
         else Switch(menu,"Mostrar HUD en los juegos",meterEnabled,()=>SetMeter(!meterEnabled),"Pulse");
         menu.Items.Add(new Separator());
@@ -90,11 +97,7 @@ public partial class MainWindow
         };
     }
 
-    internal void ToTray()
-    {
-        if(mode==Mode.Clock && !Hud.IsVisible) ShowHome();
-        Hide();
-    }
+    internal void ToTray() => Hide();
 
     internal void Restore(bool home)
     {
@@ -102,8 +105,7 @@ public partial class MainWindow
         if(trayMenu!=null) trayMenu.IsOpen=false;
         Show();
         if(WindowState==WindowState.Minimized) WindowState=WindowState.Normal;
-        if(home && HistoryAvailable) ShowHome();
-        else if(mode==Mode.Clock && child==null) Start(Mode.Clock);
+        if(home && !Idle) ShowHome();
         Activate();
     }
 

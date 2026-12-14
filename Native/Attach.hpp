@@ -10,7 +10,7 @@
 
 // Loaded by FrameAtTime.exe into the one game the user chose. Paces IDXGISwapChain::Present
 // for the chosen top-level window only. It exposes no loader, no code execution and no memory
-// access: the desktop still only writes an FPS integer and a heartbeat into the channel.
+// access. The desktop writes a target, timing flags and a heartbeat into the channel.
 namespace frame_at_time::attach {
 using Microsoft::WRL::ComPtr;
 

@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -21,7 +20,7 @@ internal record SavedGame(string Path, string Name, List<GameRun> Runs);
 internal sealed class RunSummary(string path, string mode, double hertz, DateTimeOffset? start = null,bool live=false)
 {
     [DllImport("FrameAtTime.Advice.dll",CallingConvention=CallingConvention.Cdecl,ExactSpelling=true)]
-    static extern int Recommend(uint milliHz, double[] rates, int count);
+    static extern int RecommendFrames(uint milliHz, double[] intervals, int count);
     // Keep a separate, bounded aggregate when DXGI/ETW cannot report display times.
     readonly RunSummary? submitted=live?new RunSummary(path,mode,hertz,start):null;
     int attempts, fixedLimit;
@@ -30,18 +29,31 @@ internal sealed class RunSummary(string path, string mode, double hertz, DateTim
     readonly int[] histogram = new int[4001]; // quarter milliseconds, final bucket is one second or more
     readonly List<int> decisions = new();
     readonly List<int> trend = new();
-    readonly Queue<double> rates = new();
-    int frames, events, points, sourceFrames, bucketFrames;
-    double displayMs, inputMs, sourceMs, bucketMs;
+    // Only uncapped measurements need raw intervals. Keep at most two minutes
+    // in memory, never in history.json. The submitted fallback has no advice.
+    readonly Queue<double> intervals = new();
+    int frames, events, points, bucketFrames;
+    double displayMs, inputMs, sourceMs, bucketMs, retainedMs;
     int span = 1;
     public string Path => path;
     public string Mode => mode;
-    public void Add(Sample sample, int captured=1, int applied=0)
+    public void Add(Sample sample, int applied=0)
     {
         if (!double.IsFinite(sample.Ms) || sample.Ms <= 0) return;
+        if (mode=="Measured") {
+            intervals.Enqueue(sample.Ms);
+            retainedMs+=sample.Ms;
+            while (intervals.Count>120000 || retainedMs>120000)
+                retainedMs-=intervals.Dequeue();
+        }
+        submitted?.Record(sample with {Shown=sample.Ms},applied);
+        Record(sample,applied);
+    }
+
+    void Record(Sample sample,int applied)
+    {
         ++attempts;
         if(mode=="Paced") fixedLimit=sample.Fps;
-        submitted?.Add(sample with {Shown=sample.Ms},captured,applied);
         if (applied > 0 && decisions.LastOrDefault() != applied) {
             decisions.Add(applied);
             if (decisions.Count>8) decisions.RemoveAt(0);
@@ -49,7 +61,6 @@ internal sealed class RunSummary(string path, string mode, double hertz, DateTim
         if (sample.Fault || sample.Dropped==true) ++events;
         inputMs += sample.Ms;
         sourceMs += sample.Ms;
-        sourceFrames += captured;
         // Plugin timestamps are game presentations, not physical display times.
         double? interval=mode is "Auto" or "Paced" ? sample.Ms : sample.Shown;
         if (interval is double ms && double.IsFinite(ms) && ms > 0) {
@@ -60,9 +71,6 @@ internal sealed class RunSummary(string path, string mode, double hertz, DateTim
             ++bucketFrames;
         }
         if (sourceMs<1000) return;
-        rates.Enqueue(1000*sourceFrames/sourceMs);
-        if (rates.Count>120) rates.Dequeue();
-        sourceFrames = 0;
         sourceMs = 0;
         if (++points < span) return;
         trend.Add(bucketMs>0 ? (int)Math.Round(1000*bucketFrames/bucketMs) : 0);
@@ -81,42 +89,15 @@ internal sealed class RunSummary(string path, string mode, double hertz, DateTim
         int remaining = (int)Math.Ceiling(frames*.99), p=0;
         while (p<histogram.Length-1 && (remaining-=histogram[p])>0) ++p;
         int estimate=0;
-        if (mode=="Measured" && decisions.Count==0 && rates.Count>=2 && hertz>0)
+        if (mode=="Measured" && decisions.Count==0 && retainedMs>=2000 && hertz>0)
         {
-            try { estimate = Recommend((uint)Math.Round(hertz*1000),rates.ToArray(),rates.Count); }
+            try { estimate = RecommendFrames((uint)Math.Round(hertz*1000),intervals.ToArray(),intervals.Count); }
             catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException) { }
         }
         var graph = new List<int>(trend);
         if (bucketMs>0) graph.Add((int)Math.Round(1000*bucketFrames/bucketMs));
         return new(id,started,mode,Math.Round(hertz,3),(int)Math.Round(inputMs/1000),frames,
             Math.Round(1000*frames/displayMs,2),p/4d,graph.ToArray(),decisions.ToArray(),estimate,events,InGame:mode is "Auto" or "Paced",FixedLimit:fixedLimit);
-    }
-
-    public static GameRun Import(string exe,string csv,double hz)
-    {
-        using var lines=File.ReadLines(csv).GetEnumerator();
-        if (!lines.MoveNext()) throw new IOException("Empty CSV.");
-        var header=lines.Current;
-        var columns=header.Split(',');
-        int app=Array.FindIndex(columns,x=>x.Trim().Equals("Application",StringComparison.OrdinalIgnoreCase));
-        int pid=Array.FindIndex(columns,x=>x.Trim().Equals("ProcessID",StringComparison.OrdinalIgnoreCase));
-        if(app<0 || pid<0) throw new IOException("Choose a PresentMon v1 CSV with application names.");
-        var summary=new RunSummary(exe,"Imported",hz,File.GetLastWriteTimeUtc(csv));
-        PresentCsv? parser=null;
-        while(lines.MoveNext())
-        {
-            if(parser==null)
-            {
-                var row=lines.Current.Split(',');
-                if (row.Length<=Math.Max(app,pid) || !row[app].Trim('"').Equals(System.IO.Path.GetFileName(exe),StringComparison.OrdinalIgnoreCase) ||
-                    !int.TryParse(row[pid],NumberStyles.None,CultureInfo.InvariantCulture,out int id)) continue;
-                parser=new PresentCsv(id);
-                parser.ReadFrame(header);
-            }
-            if(parser.ReadFrame(lines.Current) is { } frame)
-                summary.Add(new Sample(0,frame.Presented,frame.Displayed,frame.Dropped));
-        }
-        return summary.Snapshot() ?? throw new IOException("No displayed frames found for this executable.");
     }
 }
 

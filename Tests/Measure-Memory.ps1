@@ -21,7 +21,7 @@ public struct MemoryCounters {
 }
 '@
 }
-if(!$ProcessIds) { $ProcessIds = @(Get-Process -Name 'FrameAtTime*','PresentMon-2.3.0-x64' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id) }
+if(!$ProcessIds) { $ProcessIds = @(Get-Process -Name 'FrameAtTime*' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id) }
 if(!$ProcessIds) {throw 'No running processes selected.'}
 $rows=for($i=0;$i -lt $Samples;$i++) {
     $privateTotal=$wsTotal=$committed=0

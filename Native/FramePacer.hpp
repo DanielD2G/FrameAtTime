@@ -30,6 +30,11 @@ struct Cadence {
     Tick deadline = 0, remainder = 0;
     int rate = 0, milliHz = 0;
 
+    // Preview the next slot without consuming fractional ticks or changing phase.
+    Tick following(Tick hz) const noexcept {
+        return rate ? deadline + (remainder + (milliHz?hz*1000:hz)) / (milliHz?milliHz:rate) : 0;
+    }
+
     // Only align a close match (e.g. 119.88 Hz / 2). Never round a requested
     // 70 FPS to a different divisor or assume that VRR is active.
     static int fixedRate(int fps, int displayMilliHz) noexcept {
@@ -41,7 +46,7 @@ struct Cadence {
         return diff>=-2*fps && diff<=2*fps ? rateMilli : 0;
     }
 
-    Tick next(Tick t, Tick hz, int fps, int displayMilliHz=0) noexcept {
+    Tick next(Tick t, Tick hz, int fps, int displayMilliHz=0, Tick previousPresent=0) noexcept {
         if (fps < 20 || fps > 1000) {
             *this = {};
             return t;
@@ -51,20 +56,32 @@ struct Cadence {
             milliHz=aligned;
             rate = fps;
             remainder = 0;
-            deadline = t;
-            return t;
+            // On an Auto change, anchor the first new interval to the last
+            // actual Present. Starting a fresh session is immediate.
+            deadline = previousPresent ? previousPresent : t;
+            if (!previousPresent) return t;
         }
         // Carry fractional ticks across frames (e.g. 10 MHz / 120).
-        const int denominator=milliHz?milliHz:rate;
-        remainder += milliHz?hz*1000:hz;
-        deadline += remainder / denominator;
-        remainder %= denominator;
+        deadline=following(hz);
+        remainder=(remainder + (milliHz?hz*1000:hz)) % (milliHz?milliHz:rate);
         if (t > deadline + hz / (4 * rate)) {
             // A late renderer must not generate a burst to clear its debt.
             deadline = t;
             remainder = 0;
         }
         return deadline;
+    }
+};
+
+// Reserve the slowest recent game update/render plus headroom for a late wake,
+// the final spin and any Present advance. One spike ages out after 16 frames.
+struct FrameBudget {
+    std::array<Tick,16> costs{};
+    unsigned next=0;
+    void observe(Tick cost) noexcept { costs[next++ % costs.size()]=cost; }
+    Tick reserve(Tick hz) const noexcept {
+        const Tick peak=*std::max_element(costs.begin(),costs.end());
+        return peak+(std::max)(hz*15/10000,peak/10);
     }
 };
 
@@ -137,6 +154,14 @@ class Pacer {
         CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_MODIFY_STATE | SYNCHRONIZE);
     Cadence cadence;
     WakeMargin margin;
+    void sleepFor(Tick ticks) noexcept {
+        LARGE_INTEGER interval;
+        interval.QuadPart = -(ticks * 10000000 / hz);
+        if (timer && SetWaitableTimerEx(timer, &interval, 0, nullptr, nullptr, nullptr, 0))
+            WaitForSingleObject(timer, 100);
+        else
+            Sleep(static_cast<DWORD>(ticks * 1000 / hz));
+    }
 public:
     Pacer() = default;
     Pacer(const Pacer&) = delete;
@@ -144,12 +169,25 @@ public:
     ~Pacer() { if (timer) CloseHandle(timer); }
 
     Tick guard() const noexcept { return margin.ticks(hz); }
+    // Coarse wait only. Leave the final spin to the presentation thread.
+    Tick sleepUntil(Tick due) noexcept {
+        const Tick start=now();
+        if(due<=start) return 0;
+        sleepFor(due-start);
+        return now()-start;
+    }
+    // After a successful Present, sleep before returning to the game's input
+    // loop. Only wait() below commits the deadline and performs the final spin.
+    Tick sleepBeforeFrame(Tick reserve) noexcept {
+        const Tick due=cadence.following(hz)-reserve;
+        return due-now()>=hz/1000 ? sleepUntil(due) : 0;
+    }
     void wait(int fps, Session mode = Session::Unknown, Tick advance=0,
-              int displayMilliHz=0, bool adaptive=false, bool assembly=false) noexcept {
+              int displayMilliHz=0, bool adaptive=false, bool assembly=false, Tick previousPresent=0) noexcept {
         const Tick start = now();
         const int rate=internalRate(fps, mode);
         if (rate!=cadence.rate || !adaptive) margin={};
-        const Tick due = cadence.next(start, hz, rate,displayMilliHz);
+        const Tick due = cadence.next(start, hz, rate,displayMilliHz,previousPresent);
         if (!rate) return;
         // Adjust only this wait, never the underlying deadline sequence.
         waitUntil(due-std::clamp(advance,Tick{0},(std::min)(hz/5000,hz/(100*rate))),adaptive,assembly);
@@ -160,12 +198,7 @@ public:
         // Leave a short margin for Windows scheduling and timer granularity.
         const Tick sleep = due - start - (adaptive?margin.ticks(hz):hz*8/10000);
         if (sleep > 0) {
-            LARGE_INTEGER interval;
-            interval.QuadPart = -(sleep * 10000000 / hz);
-            if (timer && SetWaitableTimerEx(timer, &interval, 0, nullptr, nullptr, nullptr, 0))
-                WaitForSingleObject(timer, 100);
-            else
-                Sleep(static_cast<DWORD>(sleep * 1000 / hz));
+            sleepFor(sleep);
             if (adaptive) margin.observe(hz,now()-start-sleep);
         }
 #ifdef FAT_ASM_WAIT

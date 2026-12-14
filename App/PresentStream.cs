@@ -10,11 +10,12 @@ internal sealed class PresentStream : IDisposable
     const int Slots=512, Header=16, Stride=24;
     readonly MemoryMappedViewAccessor view;
     // Append-only extension to the original layout in Native/PresentLimiter.hpp.
-    const int Extra=Header+Slots*Stride, TimingHeader=Extra+16;
+    const int Extra=Header+Slots*Stride, TimingHeader=Extra+16, PostWait=TimingHeader+Slots*16;
     int cursor, completion;
     bool control;
     internal bool Connected => view.ReadInt32(0)==1;
     internal bool SupportsTiming { get; }
+    internal bool SupportsLowLatency { get; }
 
     internal PresentStream(int pid,nint window)
     {
@@ -22,7 +23,8 @@ internal sealed class PresentStream : IDisposable
         view=map.CreateViewAccessor(0,0);
         if(view.Capacity<Extra) { view.Dispose(); throw new IOException("Sesión incompatible."); }
         if(!Connected) {view.Dispose();throw new IOException("El juego se desconectó.");}
-        SupportsTiming=view.Capacity>=TimingHeader+Slots*16 && view.ReadInt32(Extra)==1;
+        SupportsTiming=view.Capacity>=PostWait && view.ReadInt32(Extra)==1;
+        SupportsLowLatency=SupportsTiming && view.Capacity>=PostWait+Slots*4 && view.ReadInt32(Extra+12)==1;
         cursor=view.ReadInt32(12);
         if(SupportsTiming) completion=view.ReadInt32(Extra+8);
     }
@@ -33,7 +35,8 @@ internal sealed class PresentStream : IDisposable
         control=true;
         Renew();
         if(SupportsTiming) {
-            view.Write(Extra+4,timing);
+            // Older DLLs interpret bit 23 as part of the display rate.
+            view.Write(Extra+4,SupportsLowLatency?timing:timing & ~Pacing.LowLatencyFlag);
             completion=view.ReadInt32(Extra+8);
         }
         view.Write(4,auto?-fps:fps);
@@ -49,10 +52,11 @@ internal sealed class PresentStream : IDisposable
         if(unchecked((uint)(end-completion))>Slots) completion=unchecked(end-Slots);
         while(completion!=end)
         {
-            int seq=unchecked(++completion), at=TimingHeader+(seq&(Slots-1))*16;
+            int seq=unchecked(++completion), slot=seq&(Slots-1), at=TimingHeader+slot*16;
             if(view.ReadInt32(at)!=seq) continue;
             Thread.MemoryBarrier();
-            var cost=new PresentCost(view.ReadInt32(at+4),view.ReadInt32(at+8),view.ReadInt32(at+12));
+            var cost=new PresentCost(view.ReadInt32(at+4),view.ReadInt32(at+8),view.ReadInt32(at+12),
+                SupportsLowLatency?view.ReadInt32(PostWait+slot*4):0);
             Thread.MemoryBarrier();
             if(view.ReadInt32(at)==seq && cost.Valid) accept(cost);
         }

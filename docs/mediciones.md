@@ -1,6 +1,8 @@
 # Prueba local del 12 de diciembre de 2026
 
-Equipo con NVIDIA GeForce RTX 5080, controlador 32.0.16.2147 y pantalla configurada a 120 Hz. Windows x64. Se ejecutó `Tests/Measure.ps1 -Seconds 15 -Driver` con una escena Direct3D 11 liviana en ventana, presentación sin sincronización vertical y reloj QPC inmediatamente antes de llamar a Present.
+Este informe corresponde a versiones anteriores. El [registro original](https://github.com/DanielD2G/FrameAtTime/blob/d444e451ebe9335a83c66ee71c4ada2786395651/docs/mediciones.md) conserva las versiones de las herramientas y las instrucciones de esa época.
+
+Equipo con NVIDIA GeForce RTX 5080, controlador 32.0.16.2147 y pantalla configurada a 120 Hz. Windows x64. Se midieron tramos de 15 segundos con una escena Direct3D 11 liviana en ventana, presentación sin sincronización vertical y reloj QPC inmediatamente antes de llamar a Present.
 
 Se mide el intervalo entre llamadas de la CPU. Esto no mide cuándo se ilumina un píxel, el tiempo de renderizado de un juego, la latencia de entrada ni el número de cuadros descartados por el compositor. El [resumen CSV](resultados.csv) contiene las estadísticas de los intervalos sin suavizar, separadas por tramo. El percentil 99 se calcula por rango más cercano sobre el error absoluto respecto de 1000/FPS.
 
@@ -30,13 +32,13 @@ La lectura del perfil confirmó 60 incluso cuando la prueba seguía a 120. Tras 
 
 ## Alcance de la validación
 
-Se probaron los estados internos protegido, desconocido y autorizado con datos de prueba. No se ejecutaron juegos protegidos. Se probó el lector de CSV de PresentMon con entradas controladas. Se validaron el cambio de objetivo, el rechazo de 0 en la prueba, el alfiler y la transición al perfil externo mediante WPF. [Captura del modo externo](profile.png).
+Se probaron los estados internos protegido, desconocido y autorizado con datos de prueba. No se ejecutaron juegos protegidos. Se probó el lector de eventos CSV con entradas controladas. En WPF se validaron el cambio de objetivo, el rechazo de 0 en la prueba y el alfiler.
 
 ## Assetto Corsa en la RTX 5080 y LG TV de 120 Hz
 
 Benchmark local del juego con los componentes instalados en la máquina. Se activó el benchmark integrado en una pantalla en lugar de OpenVR. El límite del juego y su V-Sync estaban desactivados. Cada ejecución tuvo el límite NVIDIA aplicado antes de arrancar. Se restauraron los archivos de configuración con verificación de hash y se comprobó que el perfil volvió a su estado inicial.
 
-Se usó Intel PresentMon 2.3.0 x64 en formato v1. Se analizaron los segundos 15 a 70 de cada captura de 75 s para excluir el arranque. El p99 de la tabla mide el error absoluto del intervalo mostrado respecto del objetivo. Los descartes corresponden a los eventos marcados con Dropped. Los tiempos de visualización estimados por PresentMon no miden el tiempo físico de respuesta del panel ni la latencia de entrada.
+Se registraron eventos de presentación en formato CSV v1 con la herramienta de Intel 2.3.0 x64. Se analizaron los segundos 15 a 70 de cada captura de 75 s para excluir el arranque. El p99 de la tabla mide el error absoluto del intervalo mostrado respecto del objetivo. Los descartes corresponden a los eventos marcados con Dropped. Los tiempos de visualización estimados a partir de los eventos no miden el tiempo físico de respuesta del panel ni la latencia de entrada.
 
 | Límite | Presentación observada | VRR según NVAPI | FPS Present | FPS mostrados | Descartes | Error p99 |
 | --- | --- | --- | ---: | ---: | ---: | ---: |
@@ -55,7 +57,7 @@ En la mejor pasada a 60 FPS todavía hubo 821 intervalos mostrados con errores m
 
 ### Overlay y latencia
 
-Las cuatro capturas de la tabla anterior se hicieron antes de incorporar el overlay. El intento adicional de registrar Assetto Corsa en vivo con el auxiliar de Frame At Time no recibió confirmación UAC antes de expirar. En las pruebas posteriores se midió con el overlay de pantalla y PresentMon de Intel. No se aisló el impacto del overlay en el rendimiento. Se verificaron su visibilidad en WPF, el registro del atajo, el controlador del mensaje de Windows, la actualización con la prueba local y la reproducción del CSV de Assetto Corsa mientras la ventana se ocultaba y reaparecía. No se simuló la pulsación física del teclado.
+Las cuatro capturas de la tabla anterior se hicieron antes de incorporar el overlay. El intento adicional de registrar Assetto Corsa en vivo con el auxiliar de Frame At Time no recibió confirmación UAC antes de expirar. En las pruebas posteriores se midió con el overlay de pantalla y la captura de eventos de Intel. No se aisló el impacto del overlay en el rendimiento. Se verificaron su visibilidad en WPF, el registro del atajo, el controlador del mensaje de Windows, la actualización con la prueba local y la reproducción del CSV de Assetto Corsa mientras la ventana se ocultaba y reaparecía. No se simuló la pulsación física del teclado.
 
 ![Reproducción de tiempos del juego](overlay-replay.png)
 
@@ -82,11 +84,11 @@ Las imágenes se generaron con el código de la aplicación reproduciendo el tra
 | 30 fijo, repetición | 29,999 | 1650 | 0 | 0,084 ms | 0,173 ms | 131,03 ms |
 | 30 fijo, cola reducida | 29,836 | 1640 | 0 | 0,159 ms | 33,339 ms | 97,13 ms |
 
-Se usaron los segundos [15, 70) de PresentMon. La mediana de `msUntilDisplayed` mide la espera desde Present hasta la visualización estimada. La latencia total desde la entrada del jugador requiere otra medición. El error se calcula sobre cada `msBetweenDisplayChange` positivo sin descarte y respecto de 1000/FPS. El p99 puede esconder un tirón. En la primera prueba de 30 FPS hubo 16 intervalos con más de 1 ms de error.
+Se usaron los segundos [15, 70) de la captura de eventos. La mediana de `msUntilDisplayed` mide la espera desde Present hasta la visualización estimada. La latencia total desde la entrada del jugador requiere otra medición. El error se calcula sobre cada `msBetweenDisplayChange` positivo sin descarte y respecto de 1000/FPS. El p99 puede esconder un tirón. En la primera prueba de 30 FPS hubo 16 intervalos con más de 1 ms de error.
 
 ### Verificación independiente por pantalla
 
-El overlay se mantuvo abierto durante el tramo medido con V-Sync del juego activado. La captura de NVAPI registra la salida completa de vídeo. Se usaron los segundos [5, 60) de los archivos de pantalla que comenzaron unos 10 s después de PresentMon. Son ventanas de 55 s con relojes independientes. No hay correspondencia garantizada cuadro a cuadro. Las cinco consultas puntuales a NVAPI durante cada prueba indicaron VRR inactivo.
+El overlay se mantuvo abierto durante el tramo medido con V-Sync del juego activado. La captura de NVAPI registra la salida completa de vídeo. Se usaron los segundos [5, 60) de los archivos de pantalla que comenzaron unos 10 s después del inicio de la captura de eventos. Son ventanas de 55 s con relojes independientes. No hay correspondencia garantizada cuadro a cuadro. Las cinco consultas puntuales a NVAPI durante cada prueba indicaron VRR inactivo.
 
 | FPS | Refrescos esperados | Intervalos con el recuento esperado | Mínimo | Máximo | Error p99 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -98,7 +100,7 @@ El overlay se mantuvo abierto durante el tramo medido con V-Sync del juego activ
 
 La última pasada usó temporalmente `PRERENDERLIMIT=1` en el perfil del juego. Para esa prueba se abrió el overlay antes del juego y se analizaron los segundos [15, 70) de ambas capturas. Hay un intervalo más en el registro de pantalla. Windows informó que el overlay seguía visible en todos los sondeos. La espera mediana disminuyó, pero los errores de cadencia y el peor intervalo observado desaconsejan imponer el cambio de cola. La aplicación distribuida deja ese ajuste intacto.
 
-No faltaron muestras en esas ventanas de 55 segundos. Fuera de ellas hubo discontinuidades y cambios de cadencia. El primer registro de cada archivo carece de intervalo anterior. El recuento de refrescos fue constante en tres ventanas, pero las marcas de tiempo variaron en todas. El controlador y PresentMon no son instrumentos ópticos. No se midieron los instantes de emisión de luz de la pantalla.
+No faltaron muestras en esas ventanas de 55 segundos. Fuera de ellas hubo discontinuidades y cambios de cadencia. El primer registro de cada archivo carece de intervalo anterior. El recuento de refrescos fue constante en tres ventanas, pero las marcas de tiempo variaron en todas. Tanto el controlador como el registro de eventos aportan tiempos de software. No se midieron los instantes de emisión de luz de la pantalla.
 
 ![Captura del overlay durante la segunda corrida de 30 FPS](panel30.png)
 
@@ -113,8 +115,6 @@ Con los archivos crudos extraídos en una carpeta, desde el repositorio se puede
 ```powershell
 .\Tests\Compare-Sync.ps1 -Directory .\mediciones
 .\Tests\Analyze-Panel.ps1 .\mediciones\sync2-panel-verified.csv 2 120 5 60
-.\out\tests\Tests.exe session .\mediciones\repeat-60.csv 60 15 70
-.\out\tests\Tests.exe session .\mediciones\sync2game.csv 60 15 70
 ```
 
 ## Salida independiente en ventana
@@ -123,20 +123,20 @@ La prueba usa una copia de la ventana de Assetto Corsa mediante Windows Graphics
 
 ### Comparación a 60 FPS
 
-| V-Sync dentro del juego | Descartes de PresentMon | Intervalos NVAPI con dos refrescos | Rango de intervalos NVAPI | Huecos DXGI |
+| V-Sync dentro del juego | Descartes según los eventos | Intervalos NVAPI con dos refrescos | Rango de intervalos NVAPI | Huecos DXGI |
 | --- | ---: | ---: | ---: | ---: |
 | Apagado | 617 / 2377 | 701 / 2144 | 8,3000 a 41,6674 ms | 2139 / 2399 |
 | Encendido | 0 / 2359 | 2400 / 2400 | 16,6317 a 16,7024 ms | 0 / 2399 |
 
-Se tomaron los segundos [15, 55) de pantalla y PresentMon, y [5, 45) desde el inicio de la salida. Los relojes tienen distintos puntos de partida. El modo de presentación también cambió de Composed Flip a Hardware Composed Independent Flip. PresentMon rastreó la copia, no el ejecutable original. La espera mediana desde Present de la copia hasta la visualización estimada fue de 16,45 ms con V-Sync activado. Esta métrica excluye la espera previa al recoger el cuadro del juego.
+Se tomaron los segundos [15, 55) de pantalla y de la captura de eventos, y [5, 45) desde el inicio de la salida. Los relojes tienen distintos puntos de partida. El modo de presentación también cambió de Composed Flip a Hardware Composed Independent Flip. La captura de eventos se hizo sobre la copia. La espera mediana desde Present de la copia hasta la visualización estimada fue de 16,45 ms con V-Sync activado. Esta métrica excluye la espera previa al recoger el cuadro del juego.
 
-Con V-Sync activado se registraron 2400 capturas con marcas nuevas y 2399 pares consecutivos de identificadores de presentación. Los 2399 pares avanzaron dos refrescos. Las diferencias de SyncQPCTime oscilaron entre 16,6663 y 16,6683 ms. Hubo un paso de la fuente de un refresco y otro de tres. PresentMon señaló cinco saltos superiores a 1 ms y registró menos eventos que los otros dos canales. Su mayor error fue de 316,67 ms. Los otros canales no corroboraron esas pausas. Se conservan las tres trazas, sin rellenar huecos ni asumir la causa de la discrepancia.
+Con V-Sync activado se registraron 2400 capturas con marcas nuevas y 2399 pares consecutivos de identificadores de presentación. Los 2399 pares avanzaron dos refrescos. Las diferencias de SyncQPCTime oscilaron entre 16,6663 y 16,6683 ms. Hubo un paso de la fuente de un refresco y otro de tres. El registro de eventos señaló cinco saltos superiores a 1 ms y registró menos eventos que los otros dos canales. Su mayor error fue de 316,67 ms. Los otros canales no corroboraron esas pausas. Se conservan las tres trazas, sin rellenar huecos ni asumir la causa de la discrepancia.
 
 Las siguientes pruebas usan una espera de hasta 2 ms si al despertar sólo hay una captura intermedia. La aplicación no interpola contenido. Los indicadores de reutilización y de paso de la fuente se basan en marcas de captura. No certifican que el juego haya cambiado todos los píxeles.
 
 ### Cambio de 60 a 30 FPS sin reiniciar el juego
 
-La prueba Direct3D propia validó el cambio desde el botón Apply. En el juego se envió el mismo cambio al proceso de salida por su entrada estándar a los 25 s. Se midieron [15, 30) y [40, 55) en la pantalla y en PresentMon, y [5, 20) y [30, 45) en la salida. Se guardaron las pasadas completas, incluido el arranque. Este [CSV](window.csv) reúne las pruebas comerciales con datos de salida, incluida la comprobación adicional con reloj absoluto.
+La prueba Direct3D propia validó el cambio desde el botón Apply. En el juego se envió el mismo cambio al proceso de salida por su entrada estándar a los 25 s. Se midieron [15, 30) y [40, 55) en la pantalla y en la captura de eventos, y [5, 20) y [30, 45) en la salida. Se guardaron las pasadas completas, incluido el arranque. Este [CSV](window.csv) reúne las pruebas comerciales con datos de salida, incluida la comprobación adicional con reloj absoluto.
 
 | Método | Pasos de origen irregulares a 60 | A 30 | Intervalos de pantalla correctos a 60 | A 30 |
 | --- | ---: | ---: | ---: | ---: |
@@ -148,7 +148,7 @@ El selector de la versión distribuida usa el último refresco sincronizado para
 
 La versión `transition` guarda el primer cuadro del cambio y distingue el intervalo solicitado del que sigue en tránsito. En la traza completa, los dos pasos de transición todavía avanzaron dos refrescos cada uno. Los siguientes 749 pasos avanzaron cuatro cada uno sin huecos de DXGI, capturas reutilizadas ni saltos enteros de refresco en las marcas de origen. En la fase anterior de 60 FPS hubo una reutilización en la primera fila, tres huecos de DXGI, un error de refresco y nueve pasos de origen irregulares entre filas. La prueba no garantiza que todas las máquinas tengan exactamente dos pasos en tránsito.
 
-En los 15 s comparables de 30 FPS de la última prueba, la lectura de pantalla estuvo entre 33,3283 y 33,3400 ms. Las diferencias de DXGI estuvieron entre 33,3334 y 33,3356 ms. PresentMon registró 425 intervalos, cero descartes marcados y un error máximo de 400,02 ms. La lectura de pantalla registró 450 intervalos sin huecos en ese tramo, pero el seguimiento completo reportó 538 discontinuidades incluyendo el arranque y el cierre. La sección siguiente contrasta los saltos de PresentMon con los otros dos registros. Ninguna prueba demuestra variación cero en milisegundos o mide ópticamente la pantalla.
+En los 15 s comparables de 30 FPS de la última prueba, la lectura de pantalla estuvo entre 33,3283 y 33,3400 ms. Las diferencias de DXGI estuvieron entre 33,3334 y 33,3356 ms. La captura de eventos registró 425 intervalos, cero descartes marcados y un error máximo de 400,02 ms. La lectura de pantalla registró 450 intervalos sin huecos en ese tramo, pero el seguimiento completo reportó 538 discontinuidades incluyendo el arranque y el cierre. La sección siguiente contrasta los saltos de la captura de eventos con los otros dos registros. Ninguna prueba demuestra variación cero en milisegundos o mide ópticamente la pantalla.
 
 ### Comprobación con reloj absoluto
 
@@ -162,19 +162,19 @@ En la pasada final (`qpc`) se añadió una reserva inicial de dos refrescos ante
 | Diferencia entre mínimo y máximo de DXGI | 0,0018 ms | 0,0021 ms |
 | Mínimo y máximo de NVAPI | 16,6547–16,6795 ms | 33,3248–33,3436 ms |
 | Error p99 de pantalla | 0,00423 ms | 0,00237 ms |
-| Intervalos registrados por PresentMon | 898 | 447 |
+| Intervalos según los eventos | 898 | 447 |
 
-**Prueba completa de salida.** Se analizaron 2234 pasos entre 2235 filas. Los primeros seis tuvieron alguna anomalía. Se encontraron cuatro pares incompletos de medición, un recuento de refrescos incorrecto y cinco pasos irregulares de la fuente. Estas categorías se pueden superponer. PresentMon marcó tres descartes en el arranque. El último fallo detectado ocurrió a los 0,1312064 s. El registro de pantalla incluye también los segundos previos y posteriores al proceso de salida. En toda esa captura hubo 525 discontinuidades, incluidas las registradas fuera del período de salida.
+**Prueba completa de salida.** Se analizaron 2234 pasos entre 2235 filas. Los primeros seis tuvieron alguna anomalía. Se encontraron cuatro pares incompletos de medición, un recuento de refrescos incorrecto y cinco pasos irregulares de la fuente. Estas categorías se pueden superponer. La captura de eventos marcó tres descartes en el arranque. El último fallo detectado ocurrió a los 0,1312064 s. El registro de pantalla incluye también los segundos previos y posteriores al proceso de salida. En toda esa captura hubo 525 discontinuidades, incluidas las registradas fuera del período de salida.
 
 Los siguientes 2228 pasos consecutivos coincidieron con la cadencia solicitada, incluidos los dos intervalos pendientes durante el cambio. Se comprobó la secuencia de identificadores y refrescos de DXGI, el avance temporal de la fuente, el token y el recuento de refrescos en la pantalla. No hubo reutilizaciones en la traza. La diferencia entre los relojes emparejados fue como máximo 80,4 µs en esta secuencia. Hubo 33 duraciones distintas de DXGI para dos refrescos y 21 para cuatro. La medición descarta la hipótesis de tiempos idénticos en milisegundos.
 
-**Eventos ausentes en PresentMon.** Se comparó `--qpc_time` con las llamadas a Present del proceso de salida. Las 2227 filas de PresentMon tuvieron correspondencia única con envíos registrados, con una diferencia máxima de 45,1 µs. Faltaron ocho filas en cinco tramos. Para cada hueco se cruzó el identificador de envío con la presentación que DXGI informó después y se buscó el cambio de imagen de NVAPI a menos de 250 µs. Se verificaron los 13 intervalos entre los extremos de los cinco huecos, sin pérdidas de secuencia ni cambios irregulares de refresco. Esto indica cobertura incompleta del CSV. No establece el motivo de la pérdida ni mide la emisión de luz. [Cruce por intervalo](qpc-gaps.csv).
+**Eventos ausentes en el CSV.** Se comparó `--qpc_time` con las llamadas a Present del proceso de salida. Las 2227 filas del CSV de eventos tuvieron correspondencia única con envíos registrados, con una diferencia máxima de 45,1 µs. Faltaron ocho filas en cinco tramos. Para cada hueco se cruzó el identificador de envío con la presentación que DXGI informó después y se buscó el cambio de imagen de NVAPI a menos de 250 µs. Se verificaron los 13 intervalos entre los extremos de los cinco huecos, sin pérdidas de secuencia ni cambios irregulares de refresco. Esto indica cobertura incompleta del CSV. No establece el motivo de la pérdida ni mide la emisión de luz. [Cruce por intervalo](qpc-gaps.csv).
 
-En la pasada anterior (`transition`) sólo había tiempos relativos de llamada. Se alinearon las primeras llamadas y se comprobó el resto con un margen de 250 µs. Las 2207 filas de PresentMon se alinearon con 2236 registros de salida y faltaron 29. La aparente pausa de 433,35 ms coincide con 13 intervalos consecutivos de cuatro refrescos y 12 filas ausentes de PresentMon. Es una correspondencia temporal y tiene menos fuerza que la comprobación con identificadores de envío. [Resultados de alineación relativa](transition-gaps.csv).
+En la pasada anterior (`transition`) sólo había tiempos relativos de llamada. Se alinearon las primeras llamadas y se comprobó el resto con un margen de 250 µs. Las 2207 filas del CSV de eventos se alinearon con 2236 registros de salida y faltaron 29. La aparente pausa de 433,35 ms coincide con 13 intervalos consecutivos de cuatro refrescos y 12 filas ausentes del CSV de eventos. Es una correspondencia temporal y tiene menos fuerza que la comprobación con identificadores de envío. [Resultados de alineación relativa](transition-gaps.csv).
 
 ### Cómo auditar los intervalos
 
-En el ZIP de datos, los archivos `*-pm.csv` son de PresentMon, `*-panel.csv` de NVAPI y `*-output.csv` de la cadena DXGI de salida. El registro de salida distingue el intervalo entre llamadas a Present (`present_ms`) de las marcas de sincronización (`sync_qpc`). Se puede volver a medir la variación desde la carpeta extraída.
+En el ZIP de datos, los archivos `*-pm.csv` contienen los eventos de presentación, `*-panel.csv` de NVAPI y `*-output.csv` de la cadena DXGI de salida. El registro de salida distingue el intervalo entre llamadas a Present (`present_ms`) de las marcas de sincronización (`sync_qpc`). Se puede volver a medir la variación desde la carpeta extraída.
 
 ```powershell
 .\Compare-Output.ps1 .

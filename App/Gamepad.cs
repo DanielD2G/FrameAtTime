@@ -122,9 +122,9 @@ public partial class MainWindow
             }
             padCap=padKind==LimitKind.Fixed?padFixedCap:padAutoCap;
             wasVisible=padHud=Hud.IsVisible;
-            if(!Watching && PreviewAvailable)
+            if(!Watching && Idle)
             {
-                Hud.Reset("Controles de juego",0,false);
+                Hud.Reset("Controles de juego",0);
                 Hud.Clear("Activá el medidor para ver los FPS");
             }
             Hud.Height=410;
@@ -140,8 +140,8 @@ public partial class MainWindow
             {
                 if(padKind==LimitKind.Off)
                 {
-                    if(mode==Mode.Output) EndOutput("Límite desactivado");
-                    if(PreviewAvailable)
+                    if(mode==Mode.Output) StopForLaunch("Límite desactivado");
+                    if(Idle)
                     {
                         lastWindow=window; lastPid=pid;
                         muted=padHud?0:window;

@@ -1,15 +1,9 @@
-param([ValidateRange(5,600)][int]$Seconds = 15, [switch]$Driver)
+param([ValidateRange(5,600)][int]$Seconds = 15)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $out = Join-Path $root 'out'
 $probe = Join-Path $out 'FrameAtTime.Probe.exe'
-$test = Join-Path $out 'tests\Tests.exe'
-if (!(Test-Path $probe) -or !(Test-Path $test)) { throw 'Run build.cmd first.' }
-
-function Set-ProbeProfile([int]$Fps) {
-    & $test $Fps | Out-Host
-    if ($LASTEXITCODE) { throw 'Could not change the isolated test profile.' }
-}
+if (!(Test-Path $probe)) { throw 'Run build.cmd first.' }
 
 function Measure-Samples($File, $Target, $From, $Until) {
     $data = @(Import-Csv $File | Where-Object { [double]$_.time_s -ge $From -and [double]$_.time_s -lt $Until })
@@ -30,7 +24,7 @@ function Measure-Samples($File, $Target, $From, $Until) {
     }
 }
 
-# The driver profile is shared by all instances of this executable.
+# Keep other probe runs from skewing the timing results.
 $guard = [Threading.Mutex]::new($false,'Local\FrameAtTime.ProbeBenchmark')
 $acquired = $false
 try {
@@ -38,12 +32,6 @@ try {
     catch [Threading.AbandonedMutexException] { $acquired = $true }
     if (!$acquired) { throw 'Another probe benchmark is running.' }
     if (Get-Process 'FrameAtTime.Probe' -ErrorAction SilentlyContinue) { throw 'Probe in use.' }
-    if ($Driver) {
-        $initial = & $test read
-        if ($LASTEXITCODE -or $initial -notmatch 'apps=0 settings=0 .*owned=False') {
-            throw 'Existing probe profile. Leave it intact.'
-        }
-    }
     $out = (New-Item -ItemType Directory -Path (Join-Path $out ("sessions\" + [guid]::NewGuid().ToString('N')))).FullName
     foreach ($rate in 30,60,120) {
         $file = Join-Path $out "direct-$rate.csv"
@@ -51,25 +39,6 @@ try {
         if ($LASTEXITCODE) { throw 'D3D11 test failed.' }
         Measure-Samples $file $rate 0 1
         Measure-Samples $file $rate 1 $Seconds
-    }
-    if ($Driver) {
-        $file = Join-Path $out 'driver-live.csv'
-        try {
-            Set-ProbeProfile 120
-            $proc = Start-Process $probe -ArgumentList '--d3d', '0', ($Seconds*2) -RedirectStandardOutput $file -WindowStyle Hidden -PassThru
-            Start-Sleep -Seconds $Seconds
-            Set-ProbeProfile 60
-            $proc.WaitForExit()
-            if ($proc.ExitCode) {throw 'Live driver test failed.'}
-            Measure-Samples $file 120 1 ($Seconds-1)
-            Measure-Samples $file 60 ($Seconds+1) ($Seconds*2)
-            $file = Join-Path $out 'driver-restart.csv'
-            & $probe --d3d 0 $Seconds > $file
-            if ($LASTEXITCODE) {throw 'Driver test failed.'}
-            Measure-Samples $file 60 1 $Seconds
-        } finally {
-            Set-ProbeProfile 0
-        }
     }
 } finally {
     if ($acquired) { $guard.ReleaseMutex() }

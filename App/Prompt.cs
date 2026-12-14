@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -19,7 +18,7 @@ internal sealed class Prompt : Window
 
     internal static void Info(Window owner,string title,string message) =>
         new Prompt(owner,title).ShowMessage(message,null);
-    internal static bool Confirm(Window owner,string title,string message,string accept="Apply") =>
+    internal static bool Confirm(Window owner,string title,string message,string accept) =>
         new Prompt(owner,title).ShowMessage(message,accept);
 
     internal bool ShowMessage(string message,string? accept)
@@ -41,18 +40,5 @@ internal sealed class Prompt : Window
         actions.Children.Add(ok);
         body.Children.Add(actions);
         return ShowDialog()==true;
-    }
-
-    internal static Display? Select(Window owner,IEnumerable<Display> screens)
-    {
-        var dialog=new Prompt(owner,"Select display");
-        Display? selected=null;
-        foreach(var screen in screens)
-        {
-            var option=new Button {Content=screen.ToString(),Tag=owner.FindResource("Screen"),Margin=new Thickness(0,3,0,3)};
-            option.Click+=(_,_)=>{ selected=screen; dialog.DialogResult=true; };
-            dialog.body.Children.Add(option);
-        }
-        return dialog.ShowDialog()==true ? selected : null;
     }
 }

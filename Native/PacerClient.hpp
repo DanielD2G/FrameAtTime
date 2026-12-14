@@ -42,6 +42,7 @@ public:
         if(stream) destroy(stream);
         stream=nullptr;
         frame=nullptr;
+        done=nullptr;
         destroy=nullptr;
         if(module) FreeLibrary(module);
         module=nullptr;

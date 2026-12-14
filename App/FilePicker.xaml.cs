@@ -9,27 +9,21 @@ namespace FrameAtTime;
 public partial class FilePicker : Window
 {
     internal record Entry(string Name,string FullName,bool Folder);
-    readonly string extension;
-    readonly bool multiple;
     string folder="";
     int request;
     Entry[] contents=[];
-    internal string[] Files {get;private set;}=[];
-    static string? lastGame,lastCsv;
-    internal static string[] Pick(Window owner,string extension,bool multiple=false)
+    internal string? SelectedFile {get;private set;}
+    static string? lastGame;
+    internal static string? Pick(Window owner)
     {
-        var dialog=new FilePicker(extension,multiple){ Owner=owner };
-        return dialog.ShowDialog()==true ? dialog.Files : [];
+        var dialog=new FilePicker { Owner=owner };
+        return dialog.ShowDialog()==true ? dialog.SelectedFile : null;
     }
-    internal FilePicker(string ext,bool multi=false,string? initial=null)
+    internal FilePicker(string? initial=null)
     {
         InitializeComponent();
-        extension=ext;
-        multiple=multi;
-        Title=ext==".exe"?"Choose a game":"Open PresentMon CSV";
-        Entries.SelectionMode=multi?SelectionMode.Extended:SelectionMode.Single;
+        Title="Choose a game";
         string home=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        string captures=Path.Combine(Path.GetDirectoryName(GameHistory.DefaultPath)!,"Captures");
         void Place(string name,string path)
         {
             var button=new Button { Content=name,ToolTip=path,Style=(Style)FindResource("Nav") };
@@ -40,13 +34,12 @@ public partial class FilePicker : Window
         Place("Desktop",Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
         Place("Downloads",Path.Combine(home,"Downloads"));
         Place("Documents",Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
-        if(Directory.Exists(captures)) Place("Captures",captures);
         foreach(var drive in Directory.GetLogicalDrives()) Place(drive,drive);
         Filter.GotKeyboardFocus+=(_,_)=>Filter.SelectAll();
-        Loaded+=(_,_)=>Navigate(initial??(ext==".exe"?lastGame:lastCsv)??(ext==".csv" && Directory.Exists(captures)?captures:home));
+        Loaded+=(_,_)=>Navigate(initial??lastGame??home);
         Closed+=(_,_)=>request++;
     }
-    bool Valid(string path)=>Path.GetExtension(path).Equals(extension,StringComparison.OrdinalIgnoreCase);
+    static bool Valid(string path)=>Path.GetExtension(path).Equals(".exe",StringComparison.OrdinalIgnoreCase);
     async void Navigate(string path)
     {
         int version=++request;
@@ -63,7 +56,7 @@ public partial class FilePicker : Window
                     .OrderByDescending(f=>f.Folder).ThenBy(f=>f.Name,StringComparer.OrdinalIgnoreCase).ToArray();
             });
             if(version!=request) return;
-            if(entries==null) { SelectFiles([path]); return; }
+            if(entries==null) { SelectFile(path); return; }
             Location.Text=folder=path;
             Location.CaretIndex=path.Length;
             Location.ScrollToEnd();
@@ -85,32 +78,32 @@ public partial class FilePicker : Window
     void FilterChanged(object sender,TextChangedEventArgs e) { if(IsLoaded) UpdateList(); }
     void Selected(object sender,SelectionChangedEventArgs? e)
     {
-        Accept.IsEnabled=Entries.SelectedItems.Count>0;
-        Note.Text=Accept.IsEnabled?$"{Entries.SelectedItems.Count} selected":multiple?"Ctrl or Shift to select multiple CSV files.":extension==".exe"?"Choose a game executable or paste its path above.":"Choose a CSV file or paste its path above.";
+        Accept.IsEnabled=Entries.SelectedItem!=null;
+        Note.Text=Accept.IsEnabled?"1 selected":"Choose a game executable or paste its path above.";
     }
-    void SelectFiles(string[] files)
+    void SelectFile(string path)
     {
-        if(files.Length==0 || (!multiple && files.Length>1) || !files.All(f=>Valid(f)&&File.Exists(f)))
+        if(!Valid(path) || !File.Exists(path))
         {
-            Note.Text=$"Choose {(multiple?"only":"one")} {extension} file{(multiple?"s":"")}.";
+            Note.Text="Choose one .exe file.";
             return;
         }
-        if(extension==".exe") lastGame=Path.GetDirectoryName(files[0]); else lastCsv=Path.GetDirectoryName(files[0]);
-        Files=files;
+        lastGame=Path.GetDirectoryName(path);
+        SelectedFile=path;
         DialogResult=true;
     }
     void OpenSelection(object sender,RoutedEventArgs args)
     {
         if(args is MouseButtonEventArgs && ItemsControl.ContainerFromElement(Entries,(DependencyObject)args.OriginalSource)==null) return;
-        var items=Entries.SelectedItems.Cast<Entry>().ToArray();
-        if(items is [{ Folder:true } dir]) Navigate(dir.FullName);
-        else SelectFiles(items.Select(i=>i.FullName).ToArray());
+        if(Entries.SelectedItem is not Entry item) return;
+        if(item.Folder) Navigate(item.FullName);
+        else SelectFile(item.FullName);
     }
     void FileDrop(object sender,DragEventArgs e)
     {
         if(e.Data.GetData(DataFormats.FileDrop) is string[] files)
         {
-            if(files is [var path]) Navigate(path); else SelectFiles(files);
+            if(files is [var path]) Navigate(path); else Note.Text="Choose one .exe file.";
         }
     }
     void ParentFolder(object sender,RoutedEventArgs e) { if(folder!="" && Directory.GetParent(folder) is { } dir) Navigate(dir.FullName); }
