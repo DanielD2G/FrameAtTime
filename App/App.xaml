@@ -121,10 +121,14 @@
       </Setter.Value></Setter>
     </Style>
     <ControlTemplate x:Key="SwitchTrack" TargetType="ToggleButton">
-      <Border Name="Track" CornerRadius="10" Background="#585858" Width="34" Height="19">
-        <Ellipse Name="Knob" Fill="#EBEBEB" Width="13" Height="13" HorizontalAlignment="Left" Margin="3"/>
-      </Border>
+      <StackPanel Orientation="Horizontal" Background="Transparent" VerticalAlignment="Center">
+        <ContentPresenter Name="Label" VerticalAlignment="Center" Margin="0,0,8,0"/>
+        <Border Name="Track" CornerRadius="10" Background="#585858" Width="34" Height="19">
+          <Ellipse Name="Knob" Fill="#EBEBEB" Width="13" Height="13" HorizontalAlignment="Left" Margin="3"/>
+        </Border>
+      </StackPanel>
       <ControlTemplate.Triggers>
+        <Trigger Property="Content" Value="{x:Null}"><Setter TargetName="Label" Property="Visibility" Value="Collapsed"/></Trigger>
         <Trigger Property="IsChecked" Value="True">
           <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/><Setter TargetName="Knob" Property="Fill" Value="#0C3028"/>
           <Setter TargetName="Track" Property="Background" Value="{StaticResource ActiveSignal}"/>

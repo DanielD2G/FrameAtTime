@@ -40,11 +40,18 @@ public partial class MainWindow
     {
         var menu=new ContextMenu {Placement=PlacementMode.MousePoint};
         Item(menu,!Idle?"Ver historial":"Abrir Frame At Time",()=>Restore(true),"LibraryIcon");
+        if(watch.IsEnabled)
+        {
+            var toggle=Item(menu,"Auto global",()=>SetGlobalAuto(!globalEnabled),"Game");
+            toggle.IsCheckable=true;
+            toggle.IsChecked=globalEnabled;
+            toggle.ToolTip=GlobalAuto.ToolTip;
+        }
         if(!Idle)
         {
             Item(menu,"Ver en vivo",()=>{ Restore(false); ShowMeter(); },"Pulse");
             if(quickWindow==0 && mode!=Mode.Waiting) Item(menu,Hud.IsVisible?"Ocultar HUD":"Mostrar HUD",ToggleOverlay,"Screen",HasShortcut?"Ctrl + Alt + F":"Ocupado");
-            Item(menu,"Detener sesión",()=>EndOutput("Sesión detenida"),"Power");
+            Item(menu,"Detener sesión",()=>StopForLaunch("Sesión detenida"),"Power");
         }
         else Switch(menu,"Mostrar HUD en los juegos",meterEnabled,()=>SetMeter(!meterEnabled),"Pulse");
         menu.Items.Add(new Separator());

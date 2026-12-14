@@ -20,8 +20,8 @@ public partial class MainWindow
     readonly DispatcherTimer watch=new() {Interval=TimeSpan.FromMilliseconds(600)};
     readonly HashSet<string> registered=new(StringComparer.OrdinalIgnoreCase);
     bool limitKey;
-    static readonly string DisableFile=Path.Combine(Path.GetDirectoryName(GameHistory.DefaultPath)!,"meter.off");
-    bool meterEnabled=!File.Exists(DisableFile);
+    readonly string disableFile,globalFile;
+    bool meterEnabled;
     nint lastWindow, muted, quickWindow;
     int lastPid;
     long retryAt;
@@ -32,6 +32,10 @@ public partial class MainWindow
     internal bool HasLimitKey => limitKey;
     internal void StartWatcher()
     {
+        globalEnabled=File.Exists(globalFile);
+        GlobalAuto.IsChecked=globalEnabled;
+        GlobalAuto.Visibility=Visibility.Visible;
+        RefreshControls();
         nint checkedWindow=0;
         int checkedPid=0;
         bool known=false;
@@ -49,6 +53,7 @@ public partial class MainWindow
             if(known && CanControl(pid))
                 padTimer.Start();
             else { padTimer.Stop(); DismissPad(); }
+            WatchGlobal(active,pid);
             if(!PadOpen) WatchGame();
         };
         watch.Start();
@@ -58,8 +63,8 @@ public partial class MainWindow
     {
         try
         {
-            if(enabled) File.Delete(DisableFile);
-            else { Directory.CreateDirectory(Path.GetDirectoryName(DisableFile)!); File.WriteAllText(DisableFile,""); }
+            if(enabled) File.Delete(disableFile);
+            else { Directory.CreateDirectory(Path.GetDirectoryName(disableFile)!); File.WriteAllText(disableFile,""); }
             meterEnabled=enabled;
             RefreshHud();
             if(!enabled) StopMeter();
@@ -94,6 +99,9 @@ public partial class MainWindow
             return;
         }
         if(!Idle || registered.Count==0 || (!manual && !meterEnabled)) return;
+        // Let Auto global check the game first. A manual stop still permits
+        // the usual read-only HUD for the rest of this launch.
+        if(globalEnabled && !manual && (!pausedGames.TryGetValue(pid,out var pause) || pause.protectedGame)) return;
         if(window!=lastWindow || pid!=lastPid)
         {
             StopMeter();
@@ -130,7 +138,7 @@ public partial class MainWindow
             lastSample=Environment.TickCount64;
             timer.Start();
         }
-        catch(Exception ex) when(ex is Win32Exception or IOException or InvalidOperationException)
+        catch(Exception ex) when(ex is Win32Exception or IOException or InvalidOperationException or UnauthorizedAccessException)
         {
             StopMeter();
             retryAt=Environment.TickCount64+2000;
@@ -204,7 +212,7 @@ public partial class MainWindow
         GetWindowThreadProcessId(window,out int pid);
         if(mode==Mode.Output && pid==processId)
         {
-            EndOutput("Límite desactivado");
+            StopForLaunch("Límite desactivado");
             lastWindow=0;
             muted=0;
             return;

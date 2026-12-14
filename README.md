@@ -31,6 +31,14 @@ Limits saved to the graphics driver by earlier versions remain active until you 
 
 The window and menus are opaque. Only the HUD is translucent. The game also receives controller input. Exclusive fullscreen can hide the HUD.
 
+## Global Auto
+
+Turn on **Auto global** in the bottom right of the window or in the tray menu, then open an offline game without anticheat. Frame At Time waits for the game to stay in the foreground and applies **Auto** even with the HUD off. The switch is off by default and persists across restarts. The ceiling defaults to the game display's refresh rate unless you chose an Auto ceiling for that game during this app session.
+
+This works with x64 Direct3D 11 and 12 games. It recognizes the Frame At Time integration, games identified by Windows, some Unity and Unreal windows and executables in your library. Use **Añadir juego** if a game goes unrecognized. Like **Aplicar**, it can load `FrameAtTime.Pacer.dll` into games without integration. It skips games with known signs of anticheat and games it cannot verify. **Detection is incomplete. Turn off Auto global before opening protected or online games.**
+
+Only one game is paced at a time. Switching to another compatible game releases the previous limit. Manual sessions take priority. **Detener** or **Ctrl + Alt + L** pauses automatic activation for that launch. Closing the game leaves Frame At Time ready for the next one. Turning the switch off releases a limit started by Global Auto.
+
 ## Auto FPS and history
 
 Auto estimates capacity by excluding the time spent in its own wait. It lowers the target after two slow one-second windows and waits for four recovery windows before increasing it. Switching to a fixed rate and back preserves the Auto ceiling. Other active limiters can still affect this estimate.
@@ -52,6 +60,7 @@ Use Windows x64, .NET 8 SDK, Visual Studio 2022 with x64 C++ tools and the Windo
 .\out\tests\Tests.exe inject
 .\out\tests\Tests.exe inject12
 .\out\tests\Tests.exe auto
+.\out\tests\Tests.exe auto-global
 .\out\tests\Tests.exe games-sim
 .\out\tests\Tests.exe home
 .\out\tests\Tests.exe ui-shared
@@ -59,7 +68,9 @@ Use Windows x64, .NET 8 SDK, Visual Studio 2022 with x64 C++ tools and the Windo
 
 `output` and `output12` measure the test renderer's Present calls independently of the HUD. They verify 60 → 30 → 40 FPS, p99 absolute timing error and duplicate session rejection. The Direct3D 12 test also checks recovery to 120 FPS after disabling the limiter. `auto` checks a 90 → 80 → 90 transition and a manual 30 FPS limit. `games-sim` simulates focus and controller input. `ui-shared` allows the HUD shortcut to be owned by another instance.
 
-For a manual test, launch `.\out\FrameAtTime.exe` and then `.\out\FrameAtTime.Probe.exe --source12 120` in a separate terminal. Select the test window in Frame At Time. Enter 0 in the test terminal to exit the scene.
+`auto-global` uses simulated focus, a temporary library and real Direct3D scenes to check game switching, operation in the tray with the HUD off, manual stops and rejection of a simulated anticheat marker.
+
+For a manual test, launch `.\out\FrameAtTime.exe`, turn on **Auto global** and launch `.\out\FrameAtTime.Probe.exe --source12 120` in a separate terminal. Keep the test scene in the foreground until the indicator turns green. Enter 0 in the test terminal to exit the scene.
 
 ## Engine integration
 
