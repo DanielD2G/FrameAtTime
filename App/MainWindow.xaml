@@ -78,7 +78,12 @@
         <local:Graph x:Name="Plot" Grid.Row="1"/>
       </Grid>
       <local:Library x:Name="Home" Grid.Row="3" Margin="17,0"/>
-      <TextBlock Grid.Row="4" Margin="17,0" VerticalAlignment="Center" Name="Notice" FontSize="12" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+      <DockPanel Grid.Row="4" Margin="17,0">
+        <ToggleButton DockPanel.Dock="Right" Name="GlobalAuto" Content="Auto global" Click="GlobalAutoClick" Visibility="Collapsed"
+                      Foreground="{StaticResource Ink}" FontSize="12" FontWeight="SemiBold" Margin="12,0,0,0"
+                      ToolTip="Aplica Auto al juego en primer plano, incluso desde la bandeja. Puede cargar FrameAtTime.Pacer.dll. Usalo solo en juegos offline sin anticheat."/>
+        <TextBlock VerticalAlignment="Center" Name="Notice" FontSize="12" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+      </DockPanel>
     </Grid>
   </Border>
 </Window>

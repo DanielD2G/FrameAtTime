@@ -128,7 +128,7 @@ static class UiTest
     static extern bool SetForegroundWindow(nint hwnd);
     [DllImport("user32.dll")]
     static extern nint GetForegroundWindow();
-    public static int Run(bool output=false,bool auto=false,bool home=false,bool games=false,bool simulateFocus=false, bool shared=false,bool dx12=false)
+    public static int Run(bool output=false,bool auto=false,bool home=false,bool games=false,bool simulateFocus=false, bool shared=false,bool dx12=false,bool global=false)
     {
         int result = 1;
         var thread = new Thread(() =>
@@ -136,12 +136,14 @@ static class UiTest
             var app = new App();
             app.InitializeComponent();
 
-            var history=home ? new GameHistory(GameHistory.DefaultPath) :
+            string settings=Path.Combine(AppContext.BaseDirectory,$"settings-{Guid.NewGuid():N}");
+            var history=global ? new GameHistory(Path.Combine(settings,"history.json")) :
+                home ? new GameHistory(GameHistory.DefaultPath) :
                 auto || games || output ? new GameHistory(Path.Combine(AppContext.BaseDirectory,$"test-{Guid.NewGuid():N}.json")) : null;
             string testGame=Path.Combine(AppContext.BaseDirectory,"FrameAtTime.Probe.exe");
             if(games) history!.Save(testGame);
             nint activeWindow=0;
-            var win = new MainWindow(history,simulateFocus?()=>activeWindow:null) { ShowActivated = false };
+            var win = new MainWindow(history,simulateFocus?()=>activeWindow:null,settings) { ShowActivated = false };
             win.Loaded += async (_,_) =>
             {
                 try
@@ -168,6 +170,12 @@ static class UiTest
                     ContextMenu? opened=null;
                     EventManager.RegisterClassHandler(typeof(ContextMenu),ContextMenu.OpenedEvent,
                         new RoutedEventHandler((sender,_)=>opened=(ContextMenu)sender));
+                    if(global)
+                    {
+                        await GlobalAutoTest.Run(win,history!,settings,w=>activeWindow=w,Click,name=>Capture(name));
+                        result=0;
+                        return;
+                    }
                     if(games)
                     {
                         win.CreateTray();

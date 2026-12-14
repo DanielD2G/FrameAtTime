@@ -31,7 +31,7 @@ public partial class Library : UserControl
         if(!empty) SelectRun(game!.Runs[0]);
         GameChanged?.Invoke();
     }
-    internal void Guide(bool auto,bool history)
+    internal void Guide(bool auto,bool history,bool global)
     {
         bool first=Selected==null;
         Wave.Visibility=first?Visibility.Collapsed:Visibility.Visible;
@@ -42,6 +42,11 @@ public partial class Library : UserControl
             "Elegí el máximo de FPS y pulsá Aplicar. El límite baja en escenas exigentes y vuelve a subir cuando hay margen.":
             "Escribí los FPS que querés y pulsá Aplicar. Si el juego está cerrado, el límite se activará cuando lo abras.";
         GetStarted.Visibility=first?Visibility.Visible:Visibility.Collapsed;
+        if(first && global)
+        {
+            EmptyTitle.Text="Abrí un juego compatible";
+            EmptyCopy.Text="Auto se activa cuando el juego está en primer plano. Si no lo reconoce, añadilo desde acá.";
+        }
     }
     void PickSession(object sender,RoutedEventArgs e)
     {

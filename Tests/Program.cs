@@ -1,5 +1,6 @@
 using FrameAtTime;
 
+if (args is ["auto-global"]) return UiTest.Run(global:true,simulateFocus:true);
 if (args is ["games-sim"]) return UiTest.Run(games:true,simulateFocus:true);
 if (args is ["games"]) return UiTest.Run(games:true);
 if (args is ["home"]) return UiTest.Run(home:true);
@@ -25,6 +26,7 @@ if (args is ["displays"])
 }
 if (args.Length == 0)
 {
+    GlobalAutoTest.Policy();
     UpdateTest.Policy();
     InjectTest.CheckBuild();
     TimingTest.Check();

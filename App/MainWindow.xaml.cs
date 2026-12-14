@@ -27,9 +27,13 @@ public partial class MainWindow : Window
     nint hwnd;
 
     public MainWindow() : this(null) { }
-    internal MainWindow(GameHistory? history,Func<nint>? foreground=null)
+    internal MainWindow(GameHistory? history,Func<nint>? foreground=null,string? settingsDirectory=null)
     {
         GetForegroundWindow=foreground??ForegroundWindow;
+        settingsDirectory??=Path.GetDirectoryName(GameHistory.DefaultPath)!;
+        disableFile=Path.Combine(settingsDirectory,"meter.off");
+        globalFile=Path.Combine(settingsDirectory,"auto-global.on");
+        meterEnabled=!File.Exists(disableFile);
         RenderOptions.ProcessRenderMode=RenderMode.SoftwareOnly;
         InitializeComponent();
         library=history;
@@ -110,7 +114,7 @@ public partial class MainWindow : Window
     {
         if(mode==Mode.Waiting || mode==Mode.Output && !HasLimitChanges)
         {
-            EndOutput(mode==Mode.Waiting?"Espera cancelada":"Sesión finalizada");
+            StopForLaunch(mode==Mode.Waiting?"Espera cancelada":"Sesión finalizada");
             return;
         }
         if (!TryReadTarget(out int n))
@@ -161,19 +165,33 @@ public partial class MainWindow : Window
         if (updates != null) Item(m, updates.Label, CheckUpdates,"Download");
         Item(m,"Cómo funciona",()=>Prompt.Info(this,"Cómo funciona",
             "Elegí un juego, ajustá los FPS y pulsá Aplicar. El mismo botón pasa a Detener. Si cambiás los FPS o el modo, pulsá Aplicar para confirmar.\n\n"+
+            "Auto global aplica Auto al juego en primer plano. Funciona también desde la bandeja. Detener pausa ese juego hasta que lo vuelvas a abrir.\n\n"+
             (HasShortcut?"Ctrl + Alt + F muestra el HUD. ":"Ctrl + Alt + F está ocupado. ")+
             (limitKey?"Ctrl + Alt + L alterna el límite. ":"Ctrl + Alt + L está ocupado. ")+
-            "Con mando, presioná L3 + R3 + X y usá la cruceta. A aplica y B cancela.\n\nEn juegos compatibles sin integración, Aplicar carga FrameAtTime.Pacer.dll. Usalo solo en juegos offline sin anticheat."),"HelpIcon");
+            "Con mando, presioná L3 + R3 + X y usá la cruceta. A aplica y B cancela.\n\nEn juegos compatibles sin integración, Aplicar y Auto global cargan FrameAtTime.Pacer.dll. Usalos solo en juegos offline sin anticheat."),"HelpIcon");
         if(tray!=null) Item(m,updates?.Pending==true?"Salir y actualizar":"Salir de Frame At Time",Quit,"Power");
         m.IsOpen=true;
     }
 
-    PresentStream? renderer;
-    bool confirmed;
-    Display? outputDisplay;
-    EventWaitHandle? outputSession;
+    sealed record OutputSession(string Path,int Id,nint Window,Display Display,int Rate,bool Auto,
+        EventWaitHandle Lease,PresentStream Stream) : IDisposable
+    {
+        public void Dispose()
+        {
+            Stream.Dispose();
+            Lease.Dispose();
+        }
+    }
 
-    internal void StartOutput(string path,int id,int rate,bool auto=false,nint preferred=0)
+    OutputSession? outputSession;
+    PresentStream? renderer => outputSession?.Stream;
+    Display? outputDisplay => outputSession?.Display;
+    bool confirmed;
+
+    internal void StartOutput(string path,int id,int rate,bool auto=false,nint preferred=0) =>
+        BeginOutput(OpenOutput(path,id,rate,auto,preferred));
+
+    static OutputSession OpenOutput(string path,int id,int rate,bool auto,nint preferred)
     {
         if (!string.Equals(ExecutablePath.ForPid(id),path,StringComparison.OrdinalIgnoreCase))
             throw new IOException("Select the game window again.");
@@ -191,13 +209,21 @@ public partial class MainWindow : Window
             session.Dispose();
             throw new IOException("Another session is already pacing this window.");
         }
-        PresentStream stream;
-        try { stream=Connect(id,window); }
+        try { return new(path,id,window,display,rate,auto,session,Connect(id,window)); }
         catch { session.Dispose(); throw; }
+    }
+
+    void BeginOutput(OutputSession session,bool global=false)
+    {
+        var (path,id,window,display,rate,auto,_,_)=session;
         Stop();
         outputSession=session;
-        renderer=stream;
-        outputDisplay=display;
+        globalSession=global;
+        if(global)
+        {
+            quickWindow=window;
+            quickHidden=!meterEnabled;
+        }
         mode=Mode.Output;
         timer.Start();
         lastSample=Environment.TickCount64;
@@ -216,7 +242,8 @@ public partial class MainWindow : Window
         outputName = Path.GetFileName(path);
         Status.Text = outputName;
         automatic=auto;
-        RememberLimit(rate,auto);
+        if(global) draftAuto=true;
+        else RememberLimit(rate,auto);
         RefreshControls();
         Status.ToolTip = path;
         Stats.Text = "Esperando al renderizador…";
@@ -306,6 +333,8 @@ public partial class MainWindow : Window
 
     void Stop()
     {
+        ResetGlobalCandidate();
+        globalSession=false;
         DismissPad();
         Plot.Limiting=Hud.Plot.Limiting=false;
         StopMeter();
@@ -313,12 +342,9 @@ public partial class MainWindow : Window
         quickHidden=false;
         automatic=false;
         confirmed=false;
-        renderer?.Dispose();
-        renderer=null;
-        FinishHistory();
         outputSession?.Dispose();
-        outputSession = null;
-        outputDisplay = null;
+        outputSession=null;
+        FinishHistory();
     }
 
     void Refresh(object? sender,EventArgs e)

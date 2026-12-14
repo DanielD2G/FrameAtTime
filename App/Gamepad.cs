@@ -139,7 +139,7 @@ public partial class MainWindow
             {
                 if(padKind==LimitKind.Off)
                 {
-                    if(mode==Mode.Output) EndOutput("Límite desactivado");
+                    if(mode==Mode.Output) StopForLaunch("Límite desactivado");
                     if(Idle)
                     {
                         lastWindow=window; lastPid=pid;
