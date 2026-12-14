@@ -37,7 +37,8 @@ public partial class MainWindow
         if(adaptive!=automatic || !adaptive && limitCeiling!=rate)
             BeginHistory(exe,adaptive?"Auto":"Paced",outputDisplay.Hertz);
         confirmed=Plot.Limiting=Hud.Plot.Limiting=false;
-        renderer.Set(rate,adaptive);
+        SetPacing(rate,adaptive);
+        if(!adaptive) globalSession=false;
         lastSample=Environment.TickCount64;
         limitCeiling=fps=rate;
         Target.Text=rate.ToString();

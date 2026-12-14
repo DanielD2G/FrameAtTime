@@ -31,6 +31,14 @@ Los límites guardados en el controlador por versiones anteriores siguen vigente
 
 La ventana y los menús son opacos. Solo el HUD es translúcido. El juego sigue recibiendo los botones del mando. La pantalla completa exclusiva puede ocultar el HUD.
 
+## Auto global
+
+Activá **Auto global** abajo a la derecha o desde la bandeja y abrí un juego offline sin anticheat. Frame At Time espera a que su ventana quede en primer plano y aplica **Auto** aunque el HUD esté apagado. El interruptor empieza desactivado y se guarda entre reinicios. El máximo inicial es el refresco de la pantalla del juego, salvo que hayas elegido un máximo de Auto para ese juego durante la sesión.
+
+Funciona con juegos x64 de Direct3D 11 y 12. Reconoce la integración de Frame At Time, juegos identificados por Windows, algunas ventanas de Unity y Unreal y los ejecutables de tu biblioteca. Si no reconoce uno, usá **Añadir juego**. En juegos sin integración puede cargar `FrameAtTime.Pacer.dll`, igual que **Aplicar**. Se omiten los juegos con señales conocidas de anticheat y los que no se pueden verificar. **La detección es parcial. Desactivá Auto global antes de abrir un juego protegido o en línea.**
+
+Solo se limita un juego a la vez. Al pasar a otro juego compatible, el anterior queda libre. Una sesión manual tiene prioridad. **Detener** o **Ctrl + Alt + L** pausa la activación automática para esa ejecución. Al cerrar el juego, Frame At Time queda atento al siguiente. Apagar el interruptor libera el límite que inició Auto global.
+
 ## Auto e historial
 
 Auto descuenta su propia espera y estima cuánto tiempo necesitan los cuadros más lentos que se repiten. Usa el percentil 95 de los tiempos de trabajo después de filtrar picos aislados. Un cuadro lento por sí solo no baja el límite. El medidor y el historial conservan los picos originales.
@@ -43,18 +51,27 @@ Auto evalúa ventanas de unos 500 ms. Una caída moderada necesita dos ventanas 
 
 El historial distingue los límites fijos y los cambios de Auto. Podés seguir consultando las mediciones guardadas con versiones anteriores. El archivo `%LOCALAPPDATA%\FrameAtTime\history.json` guarda hasta 64 juegos, 12 sesiones por juego y 64 puntos por curva, con un máximo de 512 KiB. La app procesa los datos en memoria y no crea un CSV por sesión.
 
+## Baja latencia
+
+En **Menú y ajustes**, activá **Baja latencia** con un solo interruptor. Funciona con Fijo y Auto. Al activarlo aparece **Avanzado…** para personalizar la espera antes del próximo cuadro, la espera adaptativa, la compensación experimental y la espera final en ensamblador. La primera vez se activan las cuatro. Al apagar el interruptor se desactivan todas y la app recuerda tu selección durante la sesión.
+
+El efecto depende de cuándo lea los controles el juego. La DLL no genera pulsaciones ni cambia la frecuencia de simulación de juegos externos. Ver [pruebas y límites del método](docs/latencia.md).
+
 ## Compilación y pruebas
 
 Se necesitan Windows x64, .NET 8 SDK, Visual Studio 2022 con herramientas C++ x64 y Windows SDK. Las pruebas gráficas requieren una GPU y un escritorio activo.
 
 ```powershell
 .\build.cmd
+.\out\tests\Tests.exe input
+.\out\tests\Tests.exe input12
 .\out\tests\Tests.exe output
 .\out\tests\Tests.exe output12
 .\out\tests\Tests.exe inject
 .\out\tests\Tests.exe inject12
 .\out\tests\Tests.exe auto
 .\out\tests\Tests.exe auto12
+.\out\tests\Tests.exe auto-global
 .\out\tests\Tests.exe games-sim
 .\out\tests\Tests.exe home
 .\out\tests\Tests.exe ui-shared
@@ -62,7 +79,11 @@ Se necesitan Windows x64, .NET 8 SDK, Visual Studio 2022 con herramientas C++ x6
 
 `output` y `output12` miden las llamadas a `Present` en el proceso de prueba, de forma independiente del HUD. Comprueban 60 → 30 → 40 FPS, el error absoluto p99 y el rechazo de sesiones duplicadas. La prueba Direct3D 12 también verifica la vuelta a 120 FPS al detener el límite. `auto` y `auto12` comprueban 90 → 80 → 90 y el paso por Fijo a 30 en Direct3D 11 y 12. `games-sim` simula el foco y los botones del mando. `ui-shared` admite que otra instancia tenga el atajo.
 
-Para probar a mano, ejecutá `.\out\FrameAtTime.exe` y en otra terminal `.\out\FrameAtTime.Probe.exe --source12 120`. Elegí la ventana de prueba. Escribí 0 en la terminal de la escena para cerrarla.
+`auto-global` usa foco simulado, una biblioteca temporal y escenas Direct3D reales para comprobar el cambio de juego, la bandeja, el HUD apagado, la pausa manual y el rechazo ante una señal de anticheat simulada.
+
+Para probar a mano, ejecutá `.\out\FrameAtTime.exe`, activá **Auto global** y en otra terminal ejecutá `.\out\FrameAtTime.Probe.exe --source12 120`. Dejá la ventana de prueba en primer plano hasta que el indicador se ponga verde. Escribí 0 en la terminal de la escena para cerrarla.
+
+Para comparar los controles, usá `.\out\FrameAtTime.Probe.exe --mouse12 240` y aplicá **Fijo → 30 FPS**. Volvé a la ventana de la escena. La barra sigue al mouse y cambia de color con cada clic izquierdo detectado. Probá activar y desactivar **Baja latencia**. Solo la escena de prueba lee el mouse a 240 Hz y solo dentro de su ventana activa. Usá `--mouse` para Direct3D 11.
 
 ## Integración en un motor propio
 
@@ -76,11 +97,14 @@ client.connect(hwnd, frame_at_time::Session::OfflineOptIn);
 while (running) {
     render();
     client.beforePresent();
-    swapChain->Present(0, flags);
+    const HRESULT result = swapChain->Present(0, flags);
+    client.afterPresent(result);
 }
 ```
 
 La aplicación de escritorio envía el objetivo por una región de memoria compartida exclusiva de la ventana. La DLL libera el límite si deja de recibir señales durante dos segundos. El ejemplo completo está en [Probe.cpp](Native/Probe.cpp).
+
+Para procesar controles independientemente del renderizado, [InputSampler.hpp](Native/InputSampler.hpp) ofrece `sampleInput240(Session::OfflineOptIn, poll)` en C++20. Conservá el `std::jthread` devuelto mientras el juego esté activo. El motor provee una función breve y segura para otro hilo, controla el foco y sincroniza los datos. La escena conserva las pulsaciones entre cuadros y usa la última posición disponible al actualizar. La frecuencia física del dispositivo y los pasos de simulación siguen siendo independientes.
 
 ## Distribución
 

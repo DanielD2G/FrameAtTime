@@ -11,11 +11,12 @@ using Microsoft.Win32.SafeHandles;
 
 namespace FrameAtTime;
 
-// Loads FrameAtTime.Pacer.dll, and nothing else, into the one game the user chose.
+// Loads only FrameAtTime.Pacer.dll for a game selected manually or by Auto global.
 // No caller can pass a DLL path, a function or a payload: only a process and its window.
 // Games with anticheat, protected or elevated processes and non-game processes are refused.
 internal static class Injector
 {
+    internal sealed class ProtectedGameException() : IOException("Juego protegido por anticheat. Frame At Time no se aplica.");
     internal const string Library = "FrameAtTime.Pacer.dll";
     const string Entry = "FrameAtTimeAttach";
 
@@ -38,12 +39,12 @@ internal static class Injector
         lock (gate) Run(pid,window);
     }
 
-    static void Run(int pid,nint window)
+    static void CheckWindow(int pid,nint window,string exe,bool strict)
     {
         if (pid == Environment.ProcessId) throw new IOException("Elegí la ventana de un juego.");
-        string exe = ExecutablePath.ForPid(pid);
         using var process = Process.GetProcessById(pid);
-        if (process.SessionId != Process.GetCurrentProcess().SessionId)
+        using var current = Process.GetCurrentProcess();
+        if (process.SessionId != current.SessionId)
             throw new IOException("El juego corre en otra sesión de Windows.");
         var name = Path.GetFileNameWithoutExtension(exe);
         var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
@@ -53,7 +54,39 @@ internal static class Injector
         GetWindowThreadProcessId(window,out int owner);
         if (owner != pid || !IsWindowVisible(window) || GetAncestor(window,GA_ROOT) != window)
             throw new IOException("Elegí la ventana visible del juego.");
-        if (AntiCheatNear(exe)) throw new IOException("Juego protegido por anticheat. Frame At Time no se aplica.");
+        if (AntiCheatNear(exe,strict)) throw new ProtectedGameException();
+    }
+
+    // Check even an existing game stream before enabling automatic control.
+    // If the window or its protection status cannot be checked, skip this game.
+    internal static void CheckGlobalGame(int pid,nint window,string exe)
+    {
+        CheckWindow(pid,window,exe,strict:true);
+        using var target=OpenProcess(QueryInformation|VmRead,false,pid);
+        CheckCompatibility(target,strict:true);
+    }
+
+    static List<(nint Base,string Path)> CheckCompatibility(SafeProcessHandle target,bool strict)
+    {
+        if (target.IsInvalid)
+            throw new IOException("El juego está protegido o corre como administrador. Frame At Time no se aplica.");
+        if (!IsWow64Process2(target,out ushort emulated,out _) || emulated != 0)
+            throw new IOException("Solo se admiten juegos de 64 bits.");
+
+        var modules = Modules(target,strict);
+        if (modules.Any(m=>AntiCheatModules.Any(p=>Path.GetFileName(m.Path).StartsWith(p,StringComparison.OrdinalIgnoreCase)) ||
+            Path.GetFileName(m.Path).Contains("anticheat",StringComparison.OrdinalIgnoreCase)))
+            throw new ProtectedGameException();
+        bool Has(string file) => modules.Any(m=>Path.GetFileName(m.Path).Equals(file,StringComparison.OrdinalIgnoreCase));
+        if (!Has("dxgi.dll") || !(Has("d3d11.dll") || Has("d3d12.dll")))
+            // Not ready yet: callers waiting for a launching game retry on FileNotFoundException.
+            throw new FileNotFoundException("El juego no usa Direct3D 11 ni 12, o todavía no abrió su ventana 3D.");
+        return modules;
+    }
+
+    static void Run(int pid,nint window)
+    {
+        CheckWindow(pid,window,ExecutablePath.ForPid(pid),strict:false);
 
         // Deny writes and deletes until the game has loaded the verified file.
         var dll = Path.Combine(AppContext.BaseDirectory,Library);
@@ -65,19 +98,7 @@ internal static class Injector
             throw new IOException("La DLL de Frame At Time no coincide con esta versión. Reinstalá la aplicación.");
 
         using var target = OpenProcess(CreateThread|VmOperation|VmWrite|VmRead|QueryInformation,false,pid);
-        if (target.IsInvalid)
-            throw new IOException("El juego está protegido o corre como administrador. Frame At Time no se aplica.");
-        if (!IsWow64Process2(target,out ushort emulated,out _) || emulated != 0)
-            throw new IOException("Solo se admiten juegos de 64 bits.");
-
-        var modules = Modules(target);
-        if (modules.Any(m=>AntiCheatModules.Any(p=>Path.GetFileName(m.Path).StartsWith(p,StringComparison.OrdinalIgnoreCase)) ||
-            Path.GetFileName(m.Path).Contains("anticheat",StringComparison.OrdinalIgnoreCase)))
-            throw new IOException("Juego protegido por anticheat. Frame At Time no se aplica.");
-        bool Has(string file) => modules.Any(m=>Path.GetFileName(m.Path).Equals(file,StringComparison.OrdinalIgnoreCase));
-        if (!Has("dxgi.dll") || !(Has("d3d11.dll") || Has("d3d12.dll")))
-            // Not ready yet: callers waiting for a launching game retry on FileNotFoundException.
-            throw new FileNotFoundException("El juego no usa Direct3D 11 ni 12, o todavía no abrió su ventana 3D.");
+        var modules = CheckCompatibility(target,strict:false);
 
         using var grant = new EventWaitHandle(false,EventResetMode.ManualReset,$@"Local\FrameAtTime_Grant_{pid}");
         nint remote = modules.FirstOrDefault(m=>string.Equals(m.Path,dll,StringComparison.OrdinalIgnoreCase)).Base;
@@ -101,8 +122,8 @@ internal static class Injector
         }
         if (!Call(target,remote+EntryOffset(dll),window,10000,out uint code))
             throw new IOException("El juego no respondió al conectar Frame At Time.");
+        if (code == 13) throw new ProtectedGameException();
         if (code != 0) throw new IOException(code switch {
-            13 => "Juego protegido por anticheat. Frame At Time no se aplica.",
             12 => "El juego no usa Direct3D 11 ni 12.",
             14 => "No se pudo conectar con el Present de este juego.",
             10 => "Elegí la ventana visible del juego.",
@@ -110,18 +131,21 @@ internal static class Injector
         });
     }
 
-    static bool AntiCheatNear(string exe)
+    static bool AntiCheatNear(string exe,bool strict)
     {
         var folder = Path.GetDirectoryName(exe);
-        for (int up=0; folder != null && up<3; up++, folder=Path.GetDirectoryName(folder))
+        // A packaged Unreal game often lives three directories below its install root.
+        int depth=strict && folder?.EndsWith(@"\Binaries\Win64",StringComparison.OrdinalIgnoreCase)==true?4:3;
+        for (int up=0; folder != null && up<depth; up++, folder=Path.GetDirectoryName(folder))
         {
             try
             {
                 if (Directory.EnumerateFileSystemEntries(folder).Select(Path.GetFileName)
-                    .Any(n=>n != null && AntiCheatFiles.Any(a=>n.StartsWith(a,StringComparison.OrdinalIgnoreCase))))
+                    .Any(n=>n != null && (AntiCheatFiles.Any(a=>n.StartsWith(a,StringComparison.OrdinalIgnoreCase)) ||
+                        strict && n.Contains("anticheat",StringComparison.OrdinalIgnoreCase))))
                     return true;
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            catch (Exception e) when (!strict && (e is IOException or UnauthorizedAccessException)) { }
         }
         return false;
     }
@@ -144,7 +168,7 @@ internal static class Injector
         return GetExitCodeThread(thread,out code);
     }
 
-    static List<(nint Base,string Path)> Modules(SafeProcessHandle target)
+    static List<(nint Base,string Path)> Modules(SafeProcessHandle target,bool strict=false)
     {
         var handles = new nint[2048];
         if (!EnumProcessModulesEx(target,handles,handles.Length*nint.Size,out int needed,ListModules64))
@@ -153,6 +177,8 @@ internal static class Injector
         var name = new StringBuilder(32768);
         for (int i=0; i<Math.Min(needed/nint.Size,handles.Length); i++)
             if (GetModuleFileNameEx(target,handles[i],name,name.Capacity) > 0) result.Add((handles[i],name.ToString()));
+        if(strict && (needed<=0 || needed!=result.Count*nint.Size))
+            throw new IOException("No se pudo verificar la protección del juego.");
         return result;
     }
 

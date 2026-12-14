@@ -105,7 +105,7 @@ public partial class MainWindow
         ReturnHome.ToolTip="Alternar entre el historial y el gráfico en vivo";
         GamePicker.Visibility=VisibleIf(Idle && !first);
         Status.Visibility=VisibleIf(!Idle || first);
-        if(first) { Status.Text="Sin juego seleccionado"; Status.ToolTip=null; }
+        if(first) { Status.Text=globalEnabled?"Esperando juego":"Sin juego seleccionado"; Status.ToolTip=null; }
         Indicator.Fill=StateLabel.Foreground=(Brush)FindResource(output && confirmed?"ActiveSignal":"Muted");
         StateLabel.ToolTip=null;
         StateLabel.Text=output?$"Fijo · {fps} FPS":waiting?"Esperando juego":"Sin límite";
@@ -119,17 +119,21 @@ public partial class MainWindow
         Target.ToolTip=draftAuto?"Máximo de FPS para Auto":"FPS objetivo";
         RefreshApply();
         InputRate.Text="";
-        Home.Guide(draftAuto,history && !Idle);
+        Home.Guide(draftAuto,history && !Idle,globalEnabled);
         Notice.Text=draftAuto?"Auto ajusta hasta el máximo elegido.":"Fijo mantiene los FPS elegidos.";
         if(waiting) Notice.Text="Podés cerrar a la bandeja.";
         if(output) ShowLimitHint();
         if(first) Notice.Text=meterEnabled?"El HUD aparece al abrir el juego.":"Activá HUD para ver los FPS al jugar.";
+        if(Idle && globalEnabled) Notice.Text="Auto global · solo juegos offline sin anticheat";
     }
 
     void ShowLimitHint()
     {
         Notice.Text=HasLimitChanges?"Pulsá Aplicar para confirmar los cambios o Esc para descartarlos.":
-            automatic?$"Auto · máximo {limitCeiling} FPS":"Límite fijo dentro del juego";
+            pacing.Enabled && renderer is { SupportsLowLatency:false }?
+                "Reiniciá el juego para usar todas las mejoras de baja latencia.":
+            automatic?$"Auto · máximo {limitCeiling} FPS"+(pacing.Enabled?" · Baja latencia":""):
+            pacing.Enabled?"Baja latencia activada":"Límite fijo dentro del juego";
     }
 
     void ToggleHudClick(object sender,RoutedEventArgs e)

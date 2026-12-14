@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <thread>
+#include <mutex>
 #include <cmath>
 #include <string_view>
 
@@ -81,40 +82,79 @@ public:
         check(device->CreateRenderTargetView(buffer.Get(), nullptr, &target));
         ShowWindow(window, source ? SW_SHOWNORMAL : SW_SHOWNOACTIVATE);
     }
-    bool render(double time) {
+    bool render(double time,int pointer=-1,bool highlight=false) {
         MSG msg;
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&msg);
         if (!IsWindow(window)) return false;
-        constexpr float bg[]{.115f,.115f,.115f,1}, grid[]{.24f,.24f,.24f,1}, mint[]{0,.8f,.6f,1};
+        constexpr float bg[]{.115f,.115f,.115f,1}, grid[]{.24f,.24f,.24f,1};
+        constexpr float mint[]{0,.8f,.6f,1}, amber[]{1,.65f,.12f,1};
+        const auto color=highlight?amber:mint;
         RECT ticks[11];
         for (int i=0; i<11; ++i) ticks[i] = {32 + i*40, 39, 34 + i*40, 52};
-        const int x = 232 + static_cast<int>(200 * std::sin(time * 3.14159265));
+        const int x = pointer>=0?pointer:232+static_cast<int>(200*std::sin(time*3.14159265));
         const RECT bar{x-3,14,x+4,77};
         if (!context) {
-            native12.render(bg,grid,mint,ticks,bar);
+            native12.render(bg,grid,color,ticks,bar);
             return true;
         }
         context->ClearRenderTargetView(target.Get(), bg);
         context->ClearView(target.Get(), grid, ticks, 11);
-        context->ClearView(target.Get(), mint, &bar, 1);
+        context->ClearView(target.Get(), color, &bar, 1);
         return true;
     }
-    void present() { check(chain->Present(0, flags)); }
+    HRESULT present() { return chain->Present(0, flags); }
     ~Scene() { if (window) DestroyWindow(window); }
 };
 
 #include "PacerClient.hpp"
+#include "InputSampler.hpp"
+
+// Every 13 polls shifts the press through all eight sample slots at 30 FPS.
+// Keep edges even if a press and release both occur between game updates.
+struct ProbeInput {
+    struct Sample { Tick time=0, pressedAt=0; unsigned polls=0, presses=0; int x=232; } latest;
+    std::mutex lock;
+    bool held=false, wasInside=false;
+    void poll(HWND mouseWindow) {
+        POINT point{};
+        RECT bounds{};
+        const bool inside=mouseWindow && GetForegroundWindow()==mouseWindow &&
+            GetCursorPos(&point) && ScreenToClient(mouseWindow,&point) &&
+            GetClientRect(mouseWindow,&bounds) && PtInRect(&bounds,point);
+        const bool clicked=inside && (GetAsyncKeyState(VK_LBUTTON)&0x8000);
+        std::lock_guard guard(lock);
+        latest.time=now();
+        if(inside) latest.x=point.x;
+        const bool down=mouseWindow?clicked:latest.polls%13<2;
+        if(down && !held && (!mouseWindow || wasInside)) {
+            if(!latest.presses) latest.pressedAt=latest.time;
+            ++latest.presses;
+        }
+        held=down;
+        wasInside=inside;
+        ++latest.polls;
+    }
+    Sample consume() {
+        std::lock_guard guard(lock);
+        const auto sample=latest;
+        latest.presses=0;
+        return sample;
+    }
+};
 
 // Benchmark: --d3d FPS seconds. Live preview: --clock or --d3d FPS, stdin updates.
 int main(int argc, char** argv) {
     if (argc != 3 && argc != 4) return 1;
     // --plain/--plain12: a renderer without integration, for the injector tests.
-    const bool plain12 = std::string_view(argv[1]) == "--plain12";
-    const bool dx12 = plain12 || std::string_view(argv[1]) == "--source12";
-    const bool source = !plain12 && (dx12 || std::string_view(argv[1]) == "--source");
-    const bool plain = plain12 || std::string_view(argv[1]) == "--plain";
-    const bool graphics = source || plain || std::string_view(argv[1]) == "--d3d";
-    if (!graphics && std::string_view(argv[1]) != "--clock") return 1;
+    // --mouse is interactive. --input uses repeatable pulses without accessing devices.
+    const std::string_view mode=argv[1];
+    const bool mouse=mode=="--mouse" || mode=="--mouse12";
+    const bool input=mouse || mode=="--input" || mode=="--input12";
+    const bool plain=mode=="--plain" || mode=="--plain12";
+    const bool source=input || mode=="--source" || mode=="--source12";
+    const bool dx12=mode.ends_with("12");
+    const bool graphics=source || plain || mode=="--d3d";
+    if (!graphics && mode!="--clock") return 1;
     const bool live = argc == 3;
     const int seconds = live ? 0 : std::atoi(argv[3]);
     // Live sources accept a second rate for every fifth frame ("125 70").
@@ -140,29 +180,45 @@ int main(int argc, char** argv) {
     if (graphics) scene.open(source || plain, dx12);
     PacerClient plugin;
     if(source && !plugin.connect(scene.handle(),Session::OfflineOptIn)) return 5;
+    ProbeInput buttons;
+    std::jthread sampler;
+    if(input) sampler=sampleInput240(Session::OfflineOptIn,[&]{ buttons.poll(mouse?scene.handle():nullptr); });
+    unsigned presses=0;
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
     Pacer pacer;
     const auto hz = frequency(), start = now();
     Tick last = 0;
     int previous = -1;
     unsigned frame=0;
-    std::puts("fps,time_s,interval_ms");
+    std::puts(input?"fps,time_s,interval_ms,polls,presses,sample_age_ms,press_age_ms,qpc":"fps,time_s,interval_ms");
     for (;;) {
         const auto load=workload.load();
         const int rate=load.normal;
-        const double time = double(now() - start) / hz;
-        if (rate < 0 || (!live && time >= seconds) || (graphics && !scene.render(time))) break;
+        const auto update=now();
+        const double time = double(update - start) / hz;
+        if (rate < 0 || (!live && time >= seconds)) break;
+        const auto sample=input?buttons.consume():ProbeInput::Sample{};
+        presses+=sample.presses;
+        if (graphics && !scene.render(input?presses*13.0/240:time,mouse?sample.x:-1,mouse && (presses&1))) break;
         if(source) {
             // Simulate a known render workload independently of the limiter's own delay.
             const int workRate=load.fifth && ++frame%5==0 ? load.fifth : rate;
-            if(last && workRate) pacer.waitUntil(last+hz/workRate);
+            if(last && workRate) pacer.waitUntil((input?update:last)+hz/workRate);
             plugin.beforePresent();
         } else pacer.wait(rate, Session::OfflineOptIn);
         const auto timestamp = now();
-        if (graphics) scene.present();
+        if (graphics) {
+            const HRESULT hr=scene.present();
+            if(source) plugin.afterPresent(hr);
+            check(hr);
+        }
         if (previous == rate) {
-            if (std::printf("%d,%.7f,%.7f\n", rate, double(timestamp-start)/hz,
-                    (timestamp-last)*1000.0/hz) < 0) return 4;
+            const double secondsSinceStart=double(timestamp-start)/hz, ms=(timestamp-last)*1000.0/hz;
+            if(input) {
+                const double age=sample.presses?(timestamp-sample.pressedAt)*1000.0/hz:0;
+                if(std::printf("%d,%.7f,%.7f,%u,%u,%.7f,%.7f,%lld\n",rate,secondsSinceStart,ms,
+                    sample.polls,presses,(timestamp-sample.time)*1000.0/hz,age,timestamp)<0) return 4;
+            } else if(std::printf("%d,%.7f,%.7f\n",rate,secondsSinceStart,ms)<0) return 4;
             if (live && std::fflush(stdout)) return 4;
         }
         previous = rate;

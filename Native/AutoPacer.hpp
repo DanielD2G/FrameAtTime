@@ -28,7 +28,7 @@ public:
     explicit AutoPacer(Refresh display) noexcept : budget(display) {}
     int wait(double elapsedMs, double workMs, Session session = Session::Unknown) noexcept {
         const int rate = budget.observe(elapsedMs,workMs,session);
-        pacer.wait(rate,session,previous);
+        pacer.wait(rate,session,0,0,false,false,previous);
         previous=rate?now():0;
         return rate;
     }

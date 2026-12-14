@@ -1,11 +1,24 @@
 using System.Diagnostics;
 using System.IO;
+using System.Reflection;
+using System.Security.Cryptography;
 using FrameAtTime;
 
 // Needs a GPU. Starts the probe without integration, injects Frame At Time's DLL,
 // paces 60 → 30 → 40 → off and checks the intervals the game reports.
 internal static class InjectTest
 {
+    internal static void CheckBuild()
+    {
+        var file=Path.Combine(AppContext.BaseDirectory,Injector.Library);
+        if(!File.Exists(file)) return; // A standalone dotnet build has no native payload.
+        var expected=typeof(Injector).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .Single(a=>a.Key=="PacerSha256").Value;
+        using var dll=File.OpenRead(file);
+        if(!Convert.ToHexString(SHA256.HashData(dll)).Equals(expected,StringComparison.OrdinalIgnoreCase))
+            throw new Exception("Pacer DLL does not match the app metadata");
+    }
+
     internal static int Run(bool dx12)
     {
         var probe = Path.Combine(AppContext.BaseDirectory,"FrameAtTime.Probe.exe");
@@ -91,18 +104,25 @@ internal static class InjectTest
     static double Measure(nint window,int pid,int fps)
     {
         using var stream = MainWindow.Connect(pid,window);
-        if (fps > 0) stream.Set(fps,false);
+        if (fps > 0) stream.Set(fps,false,fps==30?Pacing.All:0);
         Thread.Sleep(1000);
         stream.Read((_,_)=>{});
+        stream.ReadTimings(_=>{});
         var values = new List<double>();
+        var waits = new List<int>();
         var until = Environment.TickCount64+2000;
         while (Environment.TickCount64 < until)
         {
             if (fps > 0) stream.Renew();
             Thread.Sleep(100);
             stream.Read((rate,ms)=>{ if (rate==fps) values.Add(ms); });
+            stream.ReadTimings(cost=>waits.Add(cost.PostWaitUs));
         }
         if (values.Count < 20) throw new Exception($"Few samples at {fps} FPS");
+        if(fps==30) {
+            if(waits.Count<40 || waits.Average()<10000) throw new Exception("Missing split wait");
+            Console.WriteLine($"Mean wait after Present: {waits.Average()/1000:F2} ms");
+        } else if(waits.Any(w=>w!=0)) throw new Exception("Split wait remained active");
         return values.Average();
     }
 }

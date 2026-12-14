@@ -1,4 +1,5 @@
 #include "../Native/FramePacer.hpp"
+#include "../Native/InputSampler.hpp"
 #include "../Native/Refresh.hpp"
 #include "../Native/AutoPacer.hpp"
 #include <cassert>
@@ -119,13 +120,71 @@ int main() {
     constexpr Tick hz = 10'000'000;
     Cadence transition;
     assert(transition.next(hz,hz,90)==hz);
-    const Tick changed=transition.next(hz+80000,hz,80,hz);
+    const Tick changed=transition.next(hz+80000,hz,80,0,hz);
     assert(changed==hz+hz/80);
-    assert(transition.next(changed+50000,hz,90,changed)==changed+hz/90);
+    assert(transition.next(changed+50000,hz,90,0,changed)==changed+hz/90);
+    for(auto mode:{Session::Unknown,Session::Protected})
+        assert(!sampleInput240(mode,[]{assert(false);}).joinable());
+    FrameBudget frame;
+    frame.observe(hz/240);
+    assert(frame.reserve(hz)==hz/240+15000);
+    frame.observe(hz/25);
+    for(int i=0;i<15;++i) frame.observe(hz/240);
+    assert(frame.reserve(hz)>hz/30);
+    frame.observe(hz/240);
+    assert(frame.reserve(hz)==hz/240+15000);
+    assert(Cadence::fixedRate(60,119880)==59940);
+    assert(Cadence::fixedRate(30,119880)==29970);
+    assert(Cadence::fixedRate(70,120000)==0);
+    assert(Cadence::fixedRate(60,0)==0 && Cadence::fixedRate(0,120000)==0);
+    Cadence fractionalClock;
+    Tick stamp=fractionalClock.next(0,hz,60,119880);
+    for(int i=0;i<5994;++i) {
+        const Tick preview=fractionalClock.following(hz);
+        stamp=fractionalClock.next(stamp,hz,60,119880);
+        assert(preview==stamp);
+    }
+    assert(stamp==100*hz);
+    assert(fractionalClock.next(stamp,hz,60)==stamp);
+    WakeMargin margin;
+    assert(margin.ticks(hz)==8000);
+    for(int i=0;i<500;++i) margin.observe(hz,100);
+    assert(margin.ticks(hz)==2500);
+    margin.observe(hz,hz);
+    assert(margin.ticks(hz)==15000);
+    PresentPattern pattern;
+    for(int i=0;i<80;++i) pattern.record(2500,hz,60);
+    assert(pattern.advance(hz,60)==0);
+    pattern.reset();
+    for(int i=0;i<70;++i) {
+        pattern.record(i%7==0?22000:2000,hz,60);
+        if (i<19) assert(pattern.advance(hz,60)==0);
+    }
+    assert(pattern.advance(hz,60)==hz/6000);
+    assert(pattern.advance(hz,240)<=hz/24000);
+    assert(pattern.advance(hz,30)==hz/5000);
+    auto miss=pattern;
+    const Tick correction=miss.advance(hz,60);
+    miss.record(2000,hz,60,correction);
+    for(int i=0;i<119;++i) {
+        miss.record(i%7==0?22000:2000,hz,60);
+        assert(!miss.advance(hz,60));
+    }
+    for(int i=0;i<70;++i) miss.record(i%7==0?22000:2000,hz,60);
+    assert(miss.advance(hz,60)>0);
+    pattern.record(22000,hz,60);
+    assert(pattern.advance(hz,60)==0);
+    pattern.record(hz,hz,60);
+    assert(pattern.advance(hz,60)==0);
+    for(int i=0;i<96;++i) pattern.record(1000+(i*i*131)%8000,hz,60);
+    assert(pattern.advance(hz,60)==0);
+    std::puts("Fractional clock, adaptive wake margin, bounded prediction and stall reset passed.");
     for (int fps = 20; fps <= 1000; ++fps) {
         Cadence c;
+        assert(!c.following(hz));
         Tick t = c.next(0, hz, fps);
         for (int i=1; i<=fps*10; ++i) {
+            assert(c.following(hz)==i*hz/fps);
             t = c.next(t,hz,fps);
             assert(t == i*hz/fps);
         }
