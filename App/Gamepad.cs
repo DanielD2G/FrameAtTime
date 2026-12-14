@@ -86,7 +86,7 @@ public partial class MainWindow
     {
         if(!PadOpen) return;
         Hud.Controls.Visibility=Visibility.Collapsed;
-        Hud.Height=225;
+        Hud.Height=Overlay.CompactHeight;
         if(!wasVisible || GetForegroundWindow()!=padWindow) Hud.Hide();
         gamepad.Release();
         padWindow=0;
@@ -117,10 +117,9 @@ public partial class MainWindow
             if(!Watching && PreviewAvailable)
             {
                 Hud.Reset("Controles de juego",0,false);
-                Hud.Effects.Text=EffectsFor(game);
                 Hud.Clear("Activá el medidor para ver los FPS");
             }
-            Hud.Height=449;
+            Hud.Height=410;
             Hud.Controls.Visibility=Visibility.Visible;
             PlaceHud(window);
             Hud.Show();

@@ -4,27 +4,13 @@ using System.Runtime.InteropServices;
 
 namespace FrameAtTime;
 
-internal readonly record struct VrrState(uint Flags)
+internal record Display(string Device, string Name, double Hertz)
 {
-    public bool Enabled => (Flags & 1) != 0;
-    public bool Possible => (Flags & 2) != 0;
-    public bool Requested => (Flags & 4) != 0;
-    public bool Active => (Flags & 16) != 0;
-    public string Description => Enabled && Active ? "VRR active" : Enabled ? "VRR enabled" :
-        Possible ? "VRR capable" : "VRR unavailable";
-}
-
-internal record Display(string Device, string Name, double Hertz, VrrState? Vrr)
-{
-    // Leave headroom below the refresh ceiling. This is a preset, not the panel's VRR range.
-    public int? Cap => Hertz is >= 23 and <= 1003 ? (int)Math.Round(Hertz) - 3 : null;
     // Accept a rounded request for fractional modes (e.g. 119.88 / 2).
     public int Maximum => Math.Min(1000,(int)Math.Round(Hertz,MidpointRounding.AwayFromZero));
-    public bool Supports(int rate,bool warp=false) => rate>=20 && rate<=Maximum && (!warp || Divisor(rate)>0);
+    public bool Supports(int rate) => rate>=20 && rate<=Maximum;
     public int Divisor(int target) => target is <20 or >1000 ? 0 :
         Enumerable.Range(1,4).FirstOrDefault(n => Math.Round(Hertz/n,MidpointRounding.AwayFromZero) == target);
-    public string FixedRates() => string.Join(", ",Enumerable.Range(1,4)
-        .Select(n => Math.Round(Hertz/n,MidpointRounding.AwayFromZero)).Where(n => n is >=20 and <=1000));
     public override string ToString() => $"{Name}  ·  {Hertz:0.##} Hz  ·  {Device.Split('\\').Last()}";
 }
 
@@ -104,10 +90,7 @@ internal static unsafe class Displays
                 string device = new(src.GdiName);
                 string name = DisplayConfigGetDeviceInfo(&dst.Header) == 0 ? new string(dst.Friendly) : "";
                 double hz = path.Target.Denominator > 0 ? (double)path.Target.Numerator / path.Target.Denominator : 0;
-                // A cloned source can resolve to a different physical panel in NVAPI.
-                bool clone = paths.Take((int)count).Count(p => p.Source.Endpoint.Equals(s)) > 1;
-                displays.Add(new Display(device, string.IsNullOrEmpty(name) ? "Display" : name,
-                    hz, clone ? null : Nvidia.ReadVrr(device)));
+                displays.Add(new Display(device, string.IsNullOrEmpty(name) ? "Display" : name, hz));
             }
             return displays;
         }

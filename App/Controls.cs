@@ -8,10 +8,6 @@ public partial class MainWindow
 {
     bool draftAuto=true, customCap;
     int defaultCap=60;
-    string gameEffects=DlssProfiles.Disabled;
-    string EffectsFor(string path) => mode==Mode.Output && windowWarp && path.Equals(exe,StringComparison.OrdinalIgnoreCase)
-        ? "Window Warp activo" : DlssProfiles.ForGame(path);
-
     static Visibility VisibleIf(bool visible) => visible?Visibility.Visible:Visibility.Collapsed;
 
     void SelectControls()
@@ -21,7 +17,6 @@ public partial class MainWindow
             var game=Home.Selected;
             GameName.Text=game?.Name??"Elegir juego";
             GamePicker.ToolTip=game==null?"Elegir una ventana o buscar un archivo .exe":$"Cambiar juego · {game.Path}";
-            gameEffects=game==null?DlssProfiles.Disabled:EffectsFor(game.Path);
             draftAuto=true;
             if(game!=null && presets.TryGetValue(game.Path,out var preset))
                 (defaultCap,draftAuto)=preset;
@@ -91,7 +86,7 @@ public partial class MainWindow
         bool first=Idle && Home.Selected==null;
         bool history=Home.Visibility==Visibility.Visible;
         bool profile=mode==Mode.Profile;
-        bool canSetMode=Idle || waiting || mode==Mode.Tracking || output && !windowWarp;
+        bool canSetMode=Idle || waiting || mode==Mode.Tracking || output;
         ReturnHome.Visibility=VisibleIf(HistoryAvailable || profile && trace==null && panel==null);
         ReturnHome.Content=HistoryAvailable?(history?"Ver en vivo":"Historial"):"‹  Volver";
         ReturnHome.ToolTip=HistoryAvailable?"Alternar entre el historial y el gráfico en vivo":"Cerrar esta vista y volver al inicio";
@@ -114,18 +109,6 @@ public partial class MainWindow
         Target.ToolTip=draftAuto && canSetMode?"Máximo de FPS para Auto":"FPS objetivo";
         RefreshApply();
         if(!output) InputRate.Text="";
-        var effects=mode switch {
-            Mode.Rtx=>$"{rtx.Label} · Reflex {rtx.ReflexLabel} · FG {(rtx.Factor>1?rtx.Factor+"×":"off")}",
-            Mode.Warp=>"Late Warp activo",
-            Mode.Output=>Hud.Effects.Text,
-            Mode.Profile=>ProfileEffects(),
-            Mode.Idle=>gameEffects,
-            Mode.Tracking=>Hud.Effects.Text,
-            _=>DlssProfiles.Disabled
-        };
-        EffectStatus.Text=effects==DlssProfiles.Disabled?"Efectos apagados":effects;
-        EffectStatus.ToolTip=effects;
-        EffectStatus.Foreground=(Brush)FindResource(effects==DlssProfiles.Disabled?"Muted":"ActiveSignal");
         Home.Guide(draftAuto,history && !Idle);
         Notice.Text=profile?"Reiniciá el juego después de guardar.":
             canSetMode && !waiting?(draftAuto?"Auto ajusta hasta el máximo elegido.":"Fijo mantiene los FPS elegidos."):"";

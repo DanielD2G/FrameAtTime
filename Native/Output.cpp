@@ -18,7 +18,6 @@
 #include "FramePacer.hpp"
 #include "Refresh.hpp"
 #include "AutoRate.hpp"
-#include "WindowWarp.hpp"
 
 using namespace winrt;
 using namespace winrt::Windows::Graphics::Capture;
@@ -67,7 +66,7 @@ static frame_at_time::Refresh refreshFor(const wchar_t* device) {
     return {};
 }
 
-static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int delay,bool cursor,bool automatic,bool meter) {
+static int run(HWND source, DWORD pid, int initial,bool automatic,bool meter) {
     using namespace frame_at_time;
     if (!pid || !matches(source,pid) || source == GetDesktopWindow() || source == GetShellWindow()
         || (!meter && (GetWindowLongPtrW(source,GWL_EXSTYLE)&WS_EX_TOPMOST))) return 2;
@@ -78,7 +77,7 @@ static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int d
     const auto refresh = refreshFor(display.szDevice);
     if (!meter && (!refresh.numerator || !refresh.denominator)) return 3;
     const int maximum = meter ? 0 : AutoRate(refresh).target();
-    if (!meter && (initial<20 || initial>maximum || (fov && !refresh.divisor(initial)))) return 4;
+    if (!meter && (initial<20 || initial>maximum)) return 4;
     if (!GraphicsCaptureSession::IsSupported()) return 5;
     auto factory = get_activation_factory<GraphicsCaptureItem,IGraphicsCaptureItemInterop>();
     GraphicsCaptureItem item{nullptr};
@@ -162,10 +161,7 @@ static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int d
     D3D11_TEXTURE2D_DESC texture{};
     back->GetDesc(&texture);
     texture.BindFlags = texture.MiscFlags = 0;
-    if(fov) texture.BindFlags=D3D11_BIND_SHADER_RESOURCE;
     check_hresult(device->CreateTexture2D(&texture,nullptr,latest.put()));
-    WindowWarp warp;
-    if(fov) warp.setup(source,output,device.get(),context.get(),latest.get(),back.get(),fov,sensitivity,delay,cursor);
     int target = initial;
     AutoRate tuner(refresh,initial);
     Pacer pacer;
@@ -192,7 +188,7 @@ static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int d
     // both the requested and the expected interval in the raw recording.
     auto queued = refresh.divisor(initial);
     auto expected = queued;
-    std::puts("fps,time_s,present_ms,source_ticks,reused,refreshes,present_id,present_refresh,sync_refresh,sync_qpc,expected_step,present_qpc,qpc_hz,submit_id,wanted_ticks,wait_us,warped,captured,auto_input_fps");
+    std::puts("fps,time_s,present_ms,source_ticks,reused,refreshes,present_id,present_refresh,sync_refresh,sync_qpc,expected_step,present_qpc,qpc_hz,submit_id,wanted_ticks,wait_us,captured,auto_input_fps");
     std::fflush(stdout);
     while (target && matches(source,pid)) {
         DWORD pending = 0;
@@ -217,7 +213,7 @@ static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int d
                     digits = 0;
                 }
                 else if (chunk[i]=='I' && !digits && !requestedAuto) measurement=true;
-                else if (chunk[i]=='A' && !digits && !fov) requestedAuto = true;
+                else if (chunk[i]=='A' && !digits) requestedAuto = true;
                 else if (chunk[i]>='0' && chunk[i]<='9' && digits>=0 && digits<=1000)
                     digits = digits*10+(chunk[i]-'0');
                 else if (chunk[i]!='\r') return 4;
@@ -225,11 +221,7 @@ static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int d
             if (!target) break;
         }
         MSG msg;
-        if(fov) warp.poll();
-        if(fov) {
-            while(PeekMessageW(&msg,nullptr,0,WM_INPUT-1,PM_REMOVE)) DispatchMessageW(&msg);
-            while(PeekMessageW(&msg,nullptr,WM_INPUT+1,0xffff,PM_REMOVE)) DispatchMessageW(&msg);
-        } else while (PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)) DispatchMessageW(&msg);
+        while (PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)) DispatchMessageW(&msg);
         if (!IsWindow(output)) break;
         if (IsIconic(source) || !IsWindowVisible(source)) {
             if (visible) ShowWindow(output,SW_HIDE);
@@ -258,7 +250,7 @@ static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int d
         if (std::abs(rect.right-rect.left-size.Width)>2 || std::abs(rect.bottom-rect.top-size.Height)>2) return 9;
         const int rate = target;
         const auto count = refresh.divisor(rate);
-        if (rate<20 || rate>maximum || (fov && !count)) return 4;
+        if (rate<20 || rate>maximum) return 4;
         if (!previous) expected = queued = count;
         // Do not spend the first presentation slot on a blank buffer.
         if (!visible && !pendingFrame) {
@@ -283,7 +275,7 @@ static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int d
         const Tick predicted = expected ? anchor+refresh.offset(expected-1) : 0;
         // Auto must drain the pool even at integral output ratios. Limiting
         // intake to one frame per output would mask a faster source.
-        const Tick wanted = !previous || fov || automatic || !expected || !count ? 0 :
+        const Tick wanted = !previous || automatic || !expected || !count ? 0 :
             anchor && predicted > lastSource+period/2 ? predicted : lastSource+refresh.offset(expected);
         const Tick earliest = wanted-period/2;
         // Bound capture waits to less than half a refresh, even when an old
@@ -293,7 +285,7 @@ static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int d
         Tick selected = lastSource;
         for (int i=0; i<8; ++i) {
             auto frame = pendingFrame ? std::move(pendingFrame) : pool.TryGetNextFrame();
-            while (!frame && !fov && (!fresh || selected < earliest)) {
+            while (!frame && (!fresh || selected < earliest)) {
                 const auto ms = (deadline-now())*1000/freq;
                 if (ms<=0 || WaitForSingleObject(available->get(),static_cast<DWORD>(ms))!=WAIT_OBJECT_0) break;
                 frame = pool.TryGetNextFrame();
@@ -314,7 +306,7 @@ static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int d
                 chosen = std::move(frame);
                 selected = ticks;
                 fresh = true;
-                if (count && !fov && !automatic && selected>=earliest) break;
+                if (count && !automatic && selected>=earliest) break;
             } else frame.Close();
         }
         if (chosen) {
@@ -327,7 +319,7 @@ static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int d
         }
         if (now() - lastFresh > freq) return 11;
         if (!visible && !fresh) return 11;
-        if(!fov) context->CopyResource(back.get(),latest.get());
+        context->CopyResource(back.get(),latest.get());
         auto above = GetWindow(source,GW_HWNDPREV);
         if (!visible || !EqualRect(&position,&rect) || above != output) {
             if (above == output) above = GetWindow(output,GW_HWNDPREV);
@@ -337,7 +329,6 @@ static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int d
             position = rect;
             visible = true;
         }
-        bool corrected=fov && warp.draw(context.get(),lastSource);
         const auto stamp = now();
         check_hresult(chain->Present(count,0));
         UINT submitted = 0;
@@ -373,10 +364,10 @@ static int run(HWND source, DWORD pid, int initial,int fov,int sensitivity,int d
             std::abs(stamp-sync) < freq*refresh.offset(2*count)/10'000'000
             ? (sync/freq)*10'000'000LL+(sync%freq)*10'000'000LL/freq : 0;
         if (previous) {
-            if (std::printf("%d,%.7f,%.7f,%lld,%d,%u,%u,%u,%u,%lld,%u,%lld,%lld,%u,%lld,%lld,%d,%u,%.3f\n",rate,double(stamp-start)/freq,
+            if (std::printf("%d,%.7f,%.7f,%lld,%d,%u,%u,%u,%u,%lld,%u,%lld,%lld,%u,%lld,%lld,%u,%.3f\n",rate,double(stamp-start)/freq,
                 double(stamp-previous)*1000.0/freq,lastSource,!fresh,count,stats.PresentCount,
                 stats.PresentRefreshCount,stats.SyncRefreshCount,stats.SyncQPCTime.QuadPart,expected,
-                stamp,freq,submitted,wanted,(stamp-wake)*1'000'000/freq,corrected,captured,automatic?inputRate:-1.)<0 || std::fflush(stdout)) break;
+                stamp,freq,submitted,wanted,(stamp-wake)*1'000'000/freq,captured,automatic?inputRate:-1.)<0 || std::fflush(stdout)) break;
         }
         expected = queued;
         queued = count;
@@ -394,18 +385,11 @@ int main(int argc,char** argv) {
     if (argc==2 && !std::strcmp(argv[1],"--signal")) return refreshFor(nullptr).denominator ? 0 : 3;
     bool automatic=argc==5 && !std::strcmp(argv[4],"auto");
     bool meter=argc==5 && !std::strcmp(argv[4],"meter");
-    if (!meter && !automatic && argc!=4 && argc!=7 && argc!=8) return 1;
-    bool cursor=argc==8;
-    if(cursor && std::strcmp(argv[7],"cursor")) return 1;
-    int fov=0,sensitivity=0,delay=0;
-    if(argc>=7) {
-        fov=std::atoi(argv[4]); sensitivity=std::atoi(argv[5]); delay=std::atoi(argv[6]);
-        if(fov<50 || fov>140 || sensitivity<720 || sensitivity>360000 || delay<0 || delay>60) return 1;
-    }
+    if (!meter && !automatic && argc!=4) return 1;
     try {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         init_apartment(apartment_type::multi_threaded);
-        return run(reinterpret_cast<HWND>(std::strtoull(argv[1],nullptr,10)),std::strtoul(argv[2],nullptr,10),std::atoi(argv[3]),fov,sensitivity,delay,cursor,automatic,meter);
+        return run(reinterpret_cast<HWND>(std::strtoull(argv[1],nullptr,10)),std::strtoul(argv[2],nullptr,10),std::atoi(argv[3]),automatic,meter);
     } catch (const hresult_error& ex) {
         std::fwprintf(stderr,L"Capture failed (0x%08x): %ls\n",static_cast<unsigned>(ex.code().value),ex.message().c_str());
         return 12;

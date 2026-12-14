@@ -15,7 +15,6 @@ internal sealed class OutputStats
     public double? SpreadUs => observed >= 2
         ? (longest-shortest)*1e6/Stopwatch.Frequency : null;
     public int Reused { get; private set; }
-    public int Warped { get; private set; }
     public int UnevenSource { get; private set; }
     public int Gaps { get; private set; }
     public int Misses { get; private set; }
@@ -29,26 +28,29 @@ internal sealed class OutputStats
     public Sample? Read(string line)
     {
         var fields = line.Split(',');
-        if (fields.Length is not (10 or 11 or 16 or 17 or 19) ||
-            fields.Length>=17 && fields[16] is not ("0" or "1") || !int.TryParse(fields[0],out var fps) ||
+        // The last two fields carry input telemetry. Older captures can have an extra column.
+        bool hasInput=fields.Length is 18 or 19;
+        if ((!hasInput && fields.Length is not (10 or 11 or 16 or 17)) ||
+            (fields.Length is 17 or 19 && fields[16] is not ("0" or "1")) ||
+            !int.TryParse(fields[0],out var fps) ||
             !long.TryParse(fields[3],out long nextSource) || nextSource <= 0 ||
             !double.TryParse(fields[2],CultureInfo.InvariantCulture,out var present) ||
             !double.IsFinite(present) || present <= 0 || fields[4] is not ("0" or "1") ||
-            !uint.TryParse(fields[5],out uint count) || count>4 || (count==0 && fields.Length!=19) ||
+            !uint.TryParse(fields[5],out uint count) || count>4 || (count==0 && !hasInput) ||
             !uint.TryParse(fields[6],out uint nextId) || !uint.TryParse(fields[7],out uint shown) ||
             !uint.TryParse(fields[8],out uint sync) || !long.TryParse(fields[9],out long qpc)) return null;
         uint step = count;
-        if (fields.Length >= 11 && (!uint.TryParse(fields[10],out step) || step>4 || (step==0 && fields.Length!=19))) return null;
+        if (fields.Length >= 11 && (!uint.TryParse(fields[10],out step) || step>4 || (step==0 && !hasInput))) return null;
         double input = -1;
         uint captured=1;
-        if (fields.Length == 19 && (!uint.TryParse(fields[17],out captured) || captured > 8 ||
-            !double.TryParse(fields[18],CultureInfo.InvariantCulture,out input) || !double.IsFinite(input) ||
+        if (hasInput && (!uint.TryParse(fields[^2],out captured) || captured > 8 ||
+            !double.TryParse(fields[^1],CultureInfo.InvariantCulture,out input) || !double.IsFinite(input) ||
             (input < 0 && input != -1))) return null;
         AutoInput = input < 0 ? null : input;
         Captured = (int)captured;
         SubmittedFps=SubmittedFps==0?1000/present:SubmittedFps*.9+100/present;
         if(present>500) { elapsedMs=0; captures=0; CaptureRate=null; }
-        else if(fields.Length==19)
+        else if(hasInput)
         {
             captures+=Captured;
             elapsedMs+=present;
@@ -62,13 +64,12 @@ internal sealed class OutputStats
         if (rate != fps)
         {
             rate = fps;
-            Warped = Reused = UnevenSource = Gaps = Misses = Samples = 0;
+            Reused = UnevenSource = Gaps = Misses = Samples = 0;
             shortest = long.MaxValue;
             longest = observed = 0;
             clock = 0;
         }
         var repeated = fields[4] == "1";
-        if(fields.Length>=17 && fields[16]=="1") Warped++;
         if (repeated) Reused++;
         bool uneven = Samples>0 && Math.Abs((nextSource-source)*(double)fps/1e7-1) > (count==0?.5:.5/count);
         if (uneven && !repeated) UnevenSource++;

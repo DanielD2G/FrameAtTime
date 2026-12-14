@@ -66,7 +66,7 @@ public partial class MainWindow
     void GameOptions(ContextMenu menu,SavedGame game)
     {
         Item(menu,"Medir FPS sin limitar",MeasureGame,"Pulse","PresentMon");
-        Item(menu,"Perfil NVIDIA…",()=>SelectProfile(game.Path,Running(game.Path).FirstOrDefault()),"Sliders");
+        Item(menu,"Límite de FPS en NVIDIA…",()=>SelectProfile(game.Path,Running(game.Path).FirstOrDefault()),"Sliders");
         Item(menu,"Importar historial CSV…",ImportHistory,"FileIcon");
         Item(menu,"Quitar juego…",()=>{
             if(!Prompt.Confirm(this,"Quitar juego",$"¿Quitar {game.Name} y su historial? Se conservan los perfiles y archivos CSV.","Quitar")) return;

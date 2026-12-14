@@ -20,25 +20,21 @@ static void check(HRESULT hr) {
     }
 }
 
-#include "LateWarp.hpp"
 #include "SceneWindow.hpp"
 
 class Scene {
-    LateWarp warp;
-    bool warpMode = false;
     HWND window = nullptr;
     ComPtr<ID3D11DeviceContext1> context;
     ComPtr<IDXGISwapChain1> chain;
     ComPtr<ID3D11RenderTargetView> target;
     UINT flags = 0;
 public:
-    void open(bool late, bool source) {
-        warpMode = late;
-        const int w = late ? 848 : 480, h = late ? 330 : 132;
+    void open(bool source) {
+        constexpr int w = 480, h = 132;
         RECT work{};
         SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
         window = sceneWindow(source ? 0 : WS_EX_TOOLWINDOW,
-            late ? L"Frame At Time   /   Original (left)    ·    Late yaw + pitch (right)    /    Move the pointer across the view" : L"Frame At Time   /   D3D11",
+            L"Frame At Time   /   D3D11",
             work.right - w - 32, work.bottom - h - 48, w, h);
         if (!window) std::exit(3);
         ComPtr<ID3D11Device> device;
@@ -74,17 +70,12 @@ public:
         ComPtr<ID3D11Texture2D> buffer;
         check(chain->GetBuffer(0, IID_PPV_ARGS(&buffer)));
         check(device->CreateRenderTargetView(buffer.Get(), nullptr, &target));
-        if (late) warp.setup(device.Get(),context.Get(),window,buffer.Get());
         ShowWindow(window, source ? SW_SHOWNORMAL : SW_SHOWNOACTIVATE);
     }
     bool render(double time) {
         MSG msg;
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&msg);
         if (!IsWindow(window)) return false;
-        if (warpMode) {
-            warp.render(context.Get(),time);
-            return true;
-        }
         constexpr float bg[]{.115f,.115f,.115f,1}, grid[]{.24f,.24f,.24f,1}, mint[]{0,.8f,.6f,1};
         context->ClearRenderTargetView(target.Get(), bg);
         RECT ticks[11];
@@ -96,16 +87,14 @@ public:
         return true;
     }
     void present() { check(chain->Present(0, flags)); }
-    float adjust(double time) { return warp.present(context.Get(),target.Get(),time); }
     ~Scene() { if (window) DestroyWindow(window); }
 };
 
 // Benchmark: --d3d FPS seconds. Live preview: --clock or --d3d FPS, stdin updates.
 int main(int argc, char** argv) {
     if (argc != 3 && argc != 4) return 1;
-    const bool late = std::string_view(argv[1]) == "--warp";
     const bool source = std::string_view(argv[1]) == "--source";
-    const bool graphics = late || source || std::string_view(argv[1]) == "--d3d";
+    const bool graphics = source || std::string_view(argv[1]) == "--d3d";
     if (!graphics && std::string_view(argv[1]) != "--clock") return 1;
     const bool live = argc == 3;
     const int seconds = live ? 0 : std::atoi(argv[3]);
@@ -124,13 +113,11 @@ int main(int argc, char** argv) {
         }).detach();
     }
     Scene scene;
-    if (graphics) scene.open(late,source);
+    if (graphics) scene.open(source);
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
     Pacer pacer;
     const auto hz = frequency(), start = now();
     Tick last = 0;
-    unsigned corrections = 0;
-    double maxCorrection = 0;
     int previous = -1;
     std::puts("fps,time_s,interval_ms");
     for (;;) {
@@ -138,11 +125,6 @@ int main(int argc, char** argv) {
         const double time = double(now() - start) / hz;
         if (rate < 0 || (!live && time >= seconds) || (graphics && !scene.render(time))) break;
         pacer.wait(rate, Session::OfflineOptIn);
-        if (late) {
-            const double delta = std::abs(scene.adjust(double(now()-start)/hz));
-            if (delta > .00001) ++corrections;
-            maxCorrection = std::max(maxCorrection,delta);
-        }
         const auto timestamp = now();
         if (graphics) scene.present();
         if (previous == rate) {
@@ -153,6 +135,5 @@ int main(int argc, char** argv) {
         previous = rate;
         last = timestamp;
     }
-    if (late) std::fwprintf(stderr,L"Rotation updates: %u, max correction: %.6f rad\n",corrections,maxCorrection);
     return 0;
 }

@@ -30,7 +30,7 @@ inline LRESULT CALLBACK sceneMessages(HWND window,UINT message,WPARAM key,LPARAM
         GetWindowRect(window,&rect);
         const int width=rect.right-rect.left;
         RECT header{0,0,width,headerHeight};
-        SetDCBrushColor(dc,RGB(21,25,29));
+        SetDCBrushColor(dc,RGB(14,14,14));
         FillRect(dc,&header,static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
         wchar_t title[256]{};
         GetWindowTextW(window,title,256);
@@ -38,14 +38,14 @@ inline LRESULT CALLBACK sceneMessages(HWND window,UINT message,WPARAM key,LPARAM
             OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
         auto old=SelectObject(dc,font);
         SetBkMode(dc,TRANSPARENT);
-        SetTextColor(dc,RGB(223,232,237));
+        SetTextColor(dc,RGB(232,232,232));
         header.left=14;
         header.right=width-40;
         DrawTextW(dc,title,-1,&header,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
         SelectObject(dc,old);
         DeleteObject(font);
         old=SelectObject(dc,GetStockObject(DC_PEN));
-        SetDCPenColor(dc,RGB(190,204,213));
+        SetDCPenColor(dc,RGB(204,204,204));
         MoveToEx(dc,width-25,13,nullptr); LineTo(dc,width-14,24);
         MoveToEx(dc,width-25,23,nullptr); LineTo(dc,width-14,12);
         SelectObject(dc,old);

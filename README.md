@@ -22,7 +22,7 @@ Two runs can average 60 FPS and feel different. At 60 FPS, each frame should las
 | :---: | :---: |
 | ![Gray graph with varying frame intervals](docs/gray.png) | ![Green graph with consistent frame intervals](docs/green.png) |
 
-These graphs replay two Assetto Corsa runs on a 120 Hz display. The steadier run also had a longer median delay from Present to display, **64.42 ms** versus **0.81 ms**. Several settings changed between runs. See the [test setup and data](docs/mediciones.md#resultado-a-60-fps) before choosing a preset.
+These graphs from the original UI replay two Assetto Corsa runs on a 120 Hz display. The steadier run also had a longer median delay from Present to display, **64.42 ms** versus **0.81 ms**. Several settings changed between runs. See the [test setup and data](docs/mediciones.md#resultado-a-60-fps) before choosing a preset.
 
 ## Game library and system tray
 
@@ -35,7 +35,7 @@ These graphs replay two Assetto Corsa runs on a 120 Hz display. The steadier run
 3. **Aplicado** confirms the active limit. Edit the number and press **Aplicar** again to change it, or **Detener** to stop.
 4. The pin keeps the window on top. **HUD** toggles the in-game meter. Both buttons turn green when enabled. **Historial** and **Ver en vivo** switch between saved sessions and live data while pacing continues.
 
-When a registered game comes to the foreground, the meter uses Windows Graphics Capture timestamps, even from the tray or while a driver profile is selected. It saves no images or history in preview mode. Windows may show a capture border. Use **HUD** before applying a limit to turn preview on or off. Only the primary instance watches for games.
+The main window and HUD have a translucent black background. When a registered game comes to the foreground, the meter uses Windows Graphics Capture timestamps, even from the tray or while a driver profile is selected. It saves no images or history in preview mode. Windows may show a capture border. Use **HUD** before applying a limit to turn preview on or off. Only the primary instance watches for games.
 
 | Shortcut | With a registered game in focus |
 | --- | --- |
@@ -48,7 +48,7 @@ When a registered game comes to the foreground, the meter uses Windows Graphics 
 
 ![Controller settings](docs/controller.png)
 
-The game can also receive the same buttons. **☰ → Cómo funciona** shows keyboard shortcut conflicts. **☰ → Medir FPS sin limitar** starts a PresentMon session. Windows may ask for permission. The HUD and library show which effects the app requested. DLSS, Frame Generation, Reflex and Warp start off. Existing NVIDIA profiles and in-game settings are preserved.
+The game can also receive the same buttons. **☰ → Cómo funciona** shows keyboard shortcut conflicts. **☰ → Medir FPS sin limitar** starts a PresentMon session. Windows may ask for permission.
 
 Choose a session from **Historial** to see its FPS trend, average and 99th percentile frame time. **Auto** shows the final target. Hover to see up to eight decisions. **Auto sugiere** replays up to 120 seconds of source rates. Existing caps, incomplete capture data and different displays can change the estimate. **☰ → Importar historial CSV** imports v1 captures matching the executable name.
 
@@ -62,7 +62,7 @@ Local history is limited to **512 KiB**, 64 games and 12 sessions per game. Only
 | --- | --- | --- |
 | Try it without a game | **☰ → Pruebas y herramientas → Prueba de Direct3D 11** | Runs a local moving scene. Change the target while it runs. |
 | Adjust automatically | **Auto → Aplicar** | Paces a visible copy of a selected window. The game keeps rendering independently. |
-| Set a persistent game limit | **☰ → Perfil NVIDIA → Guardar** | Saves an NVIDIA driver profile. Restart the game to pick up the setting. |
+| Set a persistent game limit | **☰ → Límite de FPS en NVIDIA → Guardar** | Saves an NVIDIA driver profile. Restart the game to pick up the setting. |
 | Inspect frame delivery | **☰ → Medir FPS sin limitar** or **☰ → Pruebas y herramientas → Reproducir CSV** | Measures a selected process with PresentMon or replays a capture. |
 | Pace a game you develop | [C++ integration](#engine-integration) | Controls the render loop directly before Present. |
 
@@ -74,7 +74,7 @@ Download and run **[FrameAtTime-Setup.exe](https://github.com/DanielD2G/FrameAtT
 
 The [portable ZIP](https://github.com/DanielD2G/FrameAtTime/releases/latest/download/FrameAtTime-win-x64.zip) uses manual updates. Extract the entire archive and run `FrameAtTime.exe`.
 
-Both editions include PresentMon. For optional RTX Studio, run `& "$env:LOCALAPPDATA\FrameAtTimeDesktop\current\Get-Streamline.ps1"` in PowerShell after installation. The NVIDIA runtime is kept outside the update folder. For the portable ZIP, run `.\Get-Streamline.ps1 -Destination .` from the extracted folder.
+Both editions include PresentMon.
 
 ## Build and run
 
@@ -99,19 +99,18 @@ Press **Ctrl + Alt + F** to toggle the overlay. Gray indicates irregular timing 
 
 1. Select the game, choose **Auto**, enter a ceiling and press **Aplicar**. You can arm it before opening a game. Choose **Fijo** for a fixed target.
 2. Use windowed or borderless SDR. The app paces a captured copy of the window. The game keeps rendering independently. Capture can increase GPU load and latency.
-3. The desktop graph shows the paced output. In the screenshot, **Pantalla 60 FPS** means one frame every 16.67 ms on average, while **Captura 120 FPS** is the input. The HUD highlights the input rate. With PresentMon connected, **Juego** shows presentations from the game. Use **☰ → Medir FPS del juego** to request permission if needed. Otherwise **Captura** measures Windows capture arrivals. **Pantalla** shows consecutive display timestamps. When those are missing the gray graph uses measured **Envíos** (submissions). History labels the same fallback if fewer than two valid display intervals or under 10% coverage are available.
+3. The desktop graph shows the paced output. For example, **Pantalla 60 FPS** means one frame every 16.67 ms on average. **Captura** shows the input rate, which can be higher. The HUD highlights the input rate. With PresentMon connected, **Juego** shows presentations from the game. Use **☰ → Medir FPS del juego** to request permission if needed. Otherwise **Captura** measures Windows capture arrivals. **Pantalla** shows consecutive display timestamps. When those are missing the gray graph uses measured **Envíos** (submissions). History labels the same fallback if fewer than two valid display intervals or under 10% coverage are available.
 
-| Lower load capacity | Recovery |
+| Auto lowers the target | Auto starts to recover |
 | --- | --- |
-| ![Auto at 80 FPS](docs/auto-low.png) | ![Auto back at 90 FPS](docs/auto-high.png) |
+| ![Windows capture at 76 FPS and a target of 76](docs/auto-low.png) | ![Windows capture at 85.9 FPS and a target of 80](docs/auto-high.png) |
 
-Auto lowers the target after two slow one-second windows and raises it after four good windows. A failed increase triggers a cooldown. The included D3D11 scene exercised **90 → 80 → 90** with the HUD visible. Targets range from 20 FPS to the smaller of the requested ceiling and the display rate. The compositor uses one to four refreshes per output where possible and a high-resolution timer for intermediate rates. Fixed-refresh displays can still show uneven intervals, for example at 80 FPS on a 120 Hz display.
+Auto lowers the target after two slow one-second windows and raises it after four good windows. A failed increase triggers a cooldown. The D3D11 test using renderer intervals exercised **90 → 80 → 90** with the HUD visible. The screenshots show a separate run using Windows capture timings. The target rose from 76 to 80 FPS as capture recovered. The graph starts over whenever the output timing source changes. Targets range from 20 FPS to the smaller of the requested ceiling and the display rate. The compositor uses one to four refreshes per output where possible and a high-resolution timer for intermediate rates. Fixed-refresh displays can still show uneven intervals, for example at 80 FPS on a 120 Hz display.
 
 ## Profiles, tracking and compatibility
 
-- **NVIDIA profiles** persist after the utility closes. Check whether a profile covers multiple executables. Use **Restaurar límite NVIDIA anterior** to undo the change. **G-SYNC / VRR** shows the detected display state and suggests a cap.
+- **NVIDIA profiles** persist after the utility closes. Check whether a profile covers multiple executables. Use **Restaurar límite NVIDIA anterior** to undo the change.
 - **PresentMon** is optional. Run `.\Tests\Get-PresentMon.ps1` to download and verify it. Live process tracking may request elevation. Open **☰ → Abrir carpeta de capturas** to find the CSV files in `%LOCALAPPDATA%\FrameAtTime\Captures`.
-- **RTX Studio** runs DLSS, Reflex and Frame Generation in the included D3D12 scene on supported hardware. Run `.\Tests\Get-Streamline.ps1` before building to include it. Driver overrides require support from the game. [RTX integration and limitations](docs/rtx.md)
 - **Game compatibility** varies. Frame At Time does not inject DLLs into games. Check the game's rules before using capture, overlays or monitoring. Anti-cheat compatibility is unverified.
 
 ## Engine integration
@@ -136,14 +135,14 @@ For adaptive rendering, [AutoPacer.hpp](Native/AutoPacer.hpp) uses work time mea
 To publish, tag a tested commit on `main` and push that tag. Replace the example version with a new one.
 
 ```powershell
-git tag v0.6.0
-git push origin v0.6.0
+git tag v0.7.0
+git push origin v0.7.0
 ```
 
-Tags like `v0.6.0-rc.1` create prereleases. The workflow also accepts `-alpha.1` and `-beta.1`. Only a tag push publishes the installer, portable ZIP, checksums, update manifest and full package. Keep the manifest and package together in the release so installed clients can update.
+Tags like `v0.7.0-rc.1` create prereleases. The workflow also accepts `-alpha.1` and `-beta.1`. Only a tag push publishes the installer, portable ZIP, checksums, update manifest and full package. Keep the manifest and package together in the release so installed clients can update.
 
 ## Testing and license
 
 Run `.\out\tests\Tests.exe games` to test foreground detection, the tray, overlay and limiter shortcuts with a D3D11 window. Run `.\out\tests\Tests.exe auto` to drive Auto with real intervals reported by the D3D11 test renderer. `auto-capture` exercises the Windows capture path without feeding renderer intervals. `games-sim` simulates controller buttons and window focus over a live D3D11 window. The [test guide](README.es.md#compilación-y-pruebas) covers additional GPU tests and offline analysis. Please include the display refresh rate, pacing mode and steps to reproduce when [reporting a problem](https://github.com/DanielD2G/FrameAtTime/issues).
 
-Frame At Time is distributed under the [MIT License](LICENSE). [Velopack](docs/Velopack-LICENSE.txt), [PresentMon](docs/PresentMon-LICENSE.txt) and the optional NVIDIA Streamline components retain their respective licenses.
+Frame At Time is distributed under the [MIT License](LICENSE). [Velopack](docs/Velopack-LICENSE.txt) and [PresentMon](docs/PresentMon-LICENSE.txt) retain their respective licenses.

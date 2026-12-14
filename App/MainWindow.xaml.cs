@@ -15,15 +15,12 @@ namespace FrameAtTime;
 
 public partial class MainWindow : Window
 {
-    internal enum Mode { Idle, Clock, Direct3D, Warp, Profile, Replay, Output, Rtx, Waiting, Tracking }
-    RtxOptions rtx=new();
-    internal RtxStats? RtxMeasurements {get; private set;}
+    internal enum Mode { Idle, Clock, Direct3D, Profile, Replay, Output, Waiting, Tracking }
     Mode mode;
     Process? child;
     ConcurrentQueue<Sample> buffer = new();
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     int fps = 120;
-    int? pendingRate;
     string exe = "", profile = "";
     uint apps;
     int processId;
@@ -154,18 +151,18 @@ public partial class MainWindow : Window
         }
         if (mode == Mode.Output)
         {
-            if (!outputDisplay!.Supports(n,windowWarp))
+            if (!outputDisplay!.Supports(n))
             {
-                Notice.Text = windowWarp?$"FPS válidos · {outputDisplay.FixedRates()}":$"Elegí entre 20 y {outputDisplay.Maximum} FPS.";
+                Notice.Text = $"Elegí entre 20 y {outputDisplay.Maximum} FPS.";
                 return;
             }
-            try { ChangeLimit(n,!windowWarp && draftAuto); }
+            try { ChangeLimit(n,draftAuto); }
             catch (IOException ex) { Notice.Text=ex.Message; }
             return;
         }
         if (mode == Mode.Profile)
         {
-            if (apps > 1 && !Prompt.Confirm(this,"Perfil NVIDIA compartido",$"“{profile}” includes {apps} executables. Change the FPS setting for the entire profile?"))
+            if (apps > 1 && !Prompt.Confirm(this,"Perfil NVIDIA compartido",$"Este límite se aplicará a los {apps} programas del perfil «{profile}». ¿Guardar el cambio?"))
                 return;
             try
             {
@@ -182,7 +179,7 @@ public partial class MainWindow : Window
         try
         {
             child.StandardInput.WriteLine(fps);
-            if (mode!=Mode.Rtx) Label();
+            Label();
         }
         catch (IOException) { Start(mode); }
     }
@@ -204,17 +201,6 @@ public partial class MainWindow : Window
         item.StaysOpenOnClick=true;
     }
     internal static ContextMenu Popup(object button) => new() { PlacementTarget=(Button)button, Placement=PlacementMode.Bottom, VerticalOffset=5 };
-    internal static void Choose(Button button,string[] options,int selected,Action<int> pick)
-    {
-        var menu=Popup(button);
-        menu.MinWidth=button.ActualWidth;
-        foreach(int i in Enumerable.Range(0,options.Length))
-        {
-            var item=Item(menu,options[i],()=>pick(i));
-            if(i==selected) { item.Foreground=(Brush)button.FindResource("ActiveSignal"); item.InputGestureText="✓"; }
-        }
-        menu.IsOpen=true;
-    }
     void Menu(object sender, RoutedEventArgs e)
     {
         var m = Popup(sender);
@@ -227,35 +213,13 @@ public partial class MainWindow : Window
             var dir = Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FrameAtTime","Captures"));
             Process.Start(new ProcessStartInfo(dir.FullName) { UseShellExecute=true });
         },"Folder");
-        m.Items.Add(new Separator());
-        Item(m, "G-SYNC / VRR…", () =>
-        {
-            var settings = new SyncWindow { Owner = this };
-            if (settings.ShowDialog() == true && settings.Selection is int rate)
-            {
-                Target.Text = rate.ToString();
-                if(Idle) { pendingRate=rate; Notice.Text=$"Pulsá Aplicar para usar {rate} FPS."; }
-            }
-        },"Screen");
         if (mode == Mode.Profile)
         {
-            Item(m,"Sincronizar con frecuencia fija…",SyncProfile);
-            if(apps>0) Item(m,"Opciones DLSS del controlador…",()=>
-            {
-                try
-                {
-                    var dialog=new RtxWindow(profile) {Owner=this};
-                    if(dialog.ShowDialog()!=true) return;
-                    if(apps>1 && !Prompt.Confirm(this,"Perfil NVIDIA compartido",$"Apply to all {apps} programs in “{profile}”?")) return;
-                    DlssProfiles.Change(exe,profile,apps,dialog.Options.Quality,dialog.Options.Factor);
-                    SelectProfile(exe,processId,DlssProfiles.Managed(profile)?"DLSS requested":"DLSS restored");
-                }
-                catch(Exception ex) { Error(ex); }
-            });
+            m.Items.Add(new Separator());
             if (panel == null) Item(m,"Medir toda la pantalla · NVIDIA",StartPanel);
             else Item(m,"Detener medición de pantalla", () => SelectProfile(exe,processId));
         }
-        if(mode==Mode.Profile || Idle && Home.Selected==null) Item(m,"Abrir perfil NVIDIA…",Browse,"Game");
+        if(mode==Mode.Profile || Idle && Home.Selected==null) Item(m,"Límite de FPS en NVIDIA…",Browse,"Game");
         int.TryParse(Target.Text, out int reference);
         if (reference is <20 or >1000) reference = 0;
         if (mode == Mode.Profile && managed)
@@ -263,18 +227,6 @@ public partial class MainWindow : Window
         if (mode == Mode.Profile && processId > 0)
         {
             Item(m,"Limitar ventana en vivo…",ConfirmOutput);
-            Item(m,"Window Warp · Ratón…",()=>
-            {
-                try
-                {
-                    using var game=Process.GetProcessById(processId);
-                    var display=Displays.ForWindow(game.MainWindowHandle);
-                    int hz=(int)Math.Round(display.Hertz,MidpointRounding.AwayFromZero);
-                    var settings=new WarpWindow($"{Path.GetFileName(exe)}   ·   {hz} Hz output   ·   D3D11") {Owner=this};
-                    if(settings.ShowDialog()==true) StartOutput(exe,processId,hz,settings.Options);
-                }
-                catch(Exception ex) { Error(ex); }
-            });
             if (trace == null)
             {
                 Item(m, saveCsv?"Medir y guardar CSV…":"Medir y guardar resumen…", () => MonitorGame(false));
@@ -289,7 +241,7 @@ public partial class MainWindow : Window
             "Añadí el ejecutable del juego. El HUD indica si mide los FPS del juego, de la captura de Windows o de los envíos de la app.\n\n"+
             (HasShortcut?"Ctrl + Alt + F muestra el HUD. ":"Ctrl + Alt + F está ocupado. ")+
             (limitKey?"Ctrl + Alt + L alterna el límite. ":"Ctrl + Alt + L está ocupado. ")+
-            "Con mando, presioná L3 + R3 + X y usá la cruceta. A aplica y B cancela.\n\nAuto ajusta una copia de la ventana en SDR y puede sumar latencia. El perfil NVIDIA es independiente y requiere reiniciar el juego. Usá la captura donde esté permitida."),"HelpIcon");
+            "Con mando, presioná L3 + R3 + X y usá la cruceta. A aplica y B cancela.\n\nAuto ajusta una copia de la ventana en SDR y puede sumar latencia. El límite de NVIDIA se guarda por separado y requiere reiniciar el juego. Usá la captura donde esté permitida."),"HelpIcon");
         if(tray!=null) Item(m,updates?.Pending==true?"Salir y actualizar":"Salir de Frame At Time",Quit,"Power");
         m.IsOpen=true;
     }
@@ -305,16 +257,10 @@ public partial class MainWindow : Window
         },"FileIcon");
         Item(m,"Prueba del reloj local",()=>Start(Mode.Clock),"ClockIcon");
         Item(m,"Prueba de Direct3D 11",()=>Start(Mode.Direct3D),"Play");
-        Item(m,"Estudio RTX · DLSS y Reflex…",()=>{
-            var settings=new RtxWindow(reference>0?reference:fps,new RtxOptions()) {Owner=this};
-            if(settings.ShowDialog()==true) StartRtx(settings.Options,reference>0?reference:fps);
-        },"Screen");
-        Item(m,"Probar Late Warp",()=>Start(Mode.Warp),"Pulse");
         m.IsOpen=true;
     }
 
     OutputStats? outputStats;
-    bool windowWarp;
     ConcurrentQueue<string>? outputLines;
     StreamWriter? outputFile;
     Display? outputDisplay;
@@ -331,7 +277,7 @@ public partial class MainWindow : Window
         catch (Exception ex) { Error(ex); }
     }
 
-    internal void StartOutput(string path,int id,int rate,WarpOptions? warp=null,bool auto=false,nint preferred=0)
+    internal void StartOutput(string path,int id,int rate,bool auto=false,nint preferred=0)
     {
         if (!string.Equals(ExecutablePath.ForPid(id),path,StringComparison.OrdinalIgnoreCase))
             throw new IOException("Select the game window again.");
@@ -341,7 +287,7 @@ public partial class MainWindow : Window
         if (window == 0 || owner!=id) throw new IOException("Select a visible game window.");
         var display = Displays.ForWindow(window);
         if (auto) rate=rate>0?Math.Min(rate,display.Maximum):display.Maximum;
-        if (!display.Supports(rate,warp!=null)) throw new IOException(warp!=null?$"Supported FPS: {display.FixedRates()}":$"Elegí entre 20 y {display.Maximum} FPS.");
+        if (!display.Supports(rate)) throw new IOException($"Elegí entre 20 y {display.Maximum} FPS.");
         string folder = Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(
             Environment.SpecialFolder.LocalApplicationData),"FrameAtTime","Captures")).FullName;
         string file = Path.Combine(folder,$"output-{Guid.NewGuid():N}.csv");
@@ -367,22 +313,20 @@ public partial class MainWindow : Window
             var lines = outputLines = new ConcurrentQueue<string>();
             outputStats = new OutputStats();
             outputDisplay = display;
-            windowWarp=warp!=null;
-            Launch(Path.Combine(AppContext.BaseDirectory,"FrameAtTime.Output.exe"),$"{window} {id} {rate}{(auto?" auto":warp?.Args)}",lines.Enqueue,true);
+            Launch(Path.Combine(AppContext.BaseDirectory,"FrameAtTime.Output.exe"),$"{window} {id} {rate}{(auto?" auto":"")}",lines.Enqueue,true);
         }
         catch { EndOutput("Capture unavailable"); throw; }
         mode = Mode.Output;
         processId=id;
         exe=path;
         ShowMeter();
-        BeginHistory(path,auto?"Auto":windowWarp?"Warp":"Paced",display.Hertz);
+        BeginHistory(path,auto?"Auto":"Paced",display.Hertz);
         ApplyButton.IsEnabled = Target.IsEnabled = true;
         limitCeiling=fps=rate;
         Target.Text = fps.ToString();
         Plot.Target = fps;
         Plot.Reset("Esperando tiempos de pantalla…");
         Hud.Reset(Path.GetFileNameWithoutExtension(path),fps,true);
-        Hud.Effects.Text=EffectsFor(path);
         PlaceHud(window);
         if(meterEnabled) Hud.Show(); else Hud.Hide();
         LinkGameTelemetry(false);
@@ -396,48 +340,13 @@ public partial class MainWindow : Window
         Stats.ToolTip = saveCsv?file:"Compact history only";
     }
 
-    internal void StartRtx(RtxOptions settings,int rate)
-    {
-        Stop();
-        mode=Mode.Rtx;
-        ShowMeter();
-        rtx=settings;
-        RefreshControls();
-        fps=rate;
-        ApplyButton.IsEnabled=Target.IsEnabled=true;
-        Target.Text=fps.ToString();
-        Plot.Target=fps;
-        Plot.Reset("Initializing NVIDIA Streamline…");
-        Hud.Reset("RTX · Rendered frames",fps,false);
-        Hud.Show();
-        Hud.Effects.Text=$"{rtx.Label}   ·   Reflex {rtx.ReflexLabel}   ·   FG {(rtx.Factor>1?rtx.Factor+"×":"Off")}";
-        Status.Text=$"{rtx.Label}  ·  Reflex {rtx.ReflexLabel}" +
-            (rtx.Factor>1?$"  ·  FG {rtx.Factor}× requested":"");
-        Status.ToolTip="Frame At Time D3D12 scene. Frame Generation requires focus.";
-        Stats.Text="Preparing scene…";
-        try
-        {
-            if(!RtxOptions.Installed) throw new IOException("Install the RTX package first.");
-            string folder=Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(
-                Environment.SpecialFolder.LocalApplicationData),"FrameAtTime","Captures")).FullName;
-            string file=Path.Combine(folder,$"rtx-{Guid.NewGuid():N}.csv");
-            if(saveCsv) outputFile=new StreamWriter(new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.Read));
-            Stats.ToolTip=saveCsv?file:"Detailed CSV disabled";
-            var lines=outputLines=new ConcurrentQueue<string>();
-            RtxMeasurements=new RtxStats();
-            Launch(RtxOptions.PrepareProgram(),rtx.Args(fps),lines.Enqueue,true);
-        }
-        catch(Exception ex) { EndOutput("RTX stopped"); Error(ex); }
-    }
     void DrainOutput()
     {
         if (outputLines == null) return;
         while (outputLines.TryDequeue(out var line))
         {
-            if (RtxMeasurements!=null && !(line.StartsWith("fps,") || line.StartsWith("error,") ||
-                (line.Length>0 && char.IsAsciiDigit(line[0])))) continue;
             outputFile?.WriteLine(line);
-            var sample=RtxMeasurements!=null?RtxMeasurements.Read(line):outputStats!.Read(line);
+            var sample=outputStats!.Read(line);
             if (sample.HasValue)
             {
                 if (summary!=null && outputStats!=null)
@@ -471,29 +380,6 @@ public partial class MainWindow : Window
         Notice.Text=message;
     }
 
-    void SyncProfile()
-    {
-        if (!int.TryParse(Target.Text,out int requested) || requested is <20 or >1000)
-        {
-            Error(new ArgumentException("Enter the target FPS first."));
-            return;
-        }
-        try
-        {
-            var display = ChooseDisplay();
-            if (display == null) return;
-            int divisor = display.Divisor(requested);
-            if (divisor == 0)
-            {
-                Error(new ArgumentException($"At {display.Hertz:0.##} Hz enter one of these rates: {display.FixedRates()}."));
-                return;
-            }
-            if (!Prompt.Confirm(this,"Fixed refresh",$"Set {profile} ({apps} executables) to one frame every {divisor} refreshes on {display.Name} ({display.Hertz:0.##} Hz)?\n\nThis sets fixed refresh and V-Sync for this profile, disables its FPS timer and requests {display.Hertz/divisor:0.###} FPS. Use fullscreen with in-game V-Sync on. This may add several frames of latency. A game can ignore this request.\n\nApply returns to a timer cap. Restore returns all original settings.")) return;
-            Profiles.Change(exe,requested,profile,apps,divisor);
-            SelectProfile(exe,processId,"Saved fixed refresh");
-        }
-        catch (Exception ex) { Error(ex); }
-    }
     Display? ChooseDisplay()
     {
         var screens = Displays.Read();
@@ -520,19 +406,6 @@ public partial class MainWindow : Window
             lastSample = Environment.TickCount64;
         }
         catch (Exception ex) { Error(ex); }
-    }
-    void Games(object sender, RoutedEventArgs e)
-    {
-        var m = Popup(sender);
-        Item(m, "Abrir perfil de otro ejecutable…", Browse,"Folder");
-        try
-        {
-            foreach (var file in Profiles.SavedGames())
-                Item(m, "Guardado  ·  " + Path.GetFileName(file), () => SelectProfile(file,0));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Error(ex); }
-        AddWindows(m,(file,id) => SelectProfile(file,id));
-        m.IsOpen = true;
     }
     void AddWindows(ContextMenu m,Action<string,int> select)
     {
@@ -582,30 +455,28 @@ public partial class MainWindow : Window
             fixedDivisor = cadence?.divisor ?? 0;
             if (cadence.HasValue) fps = cadence.Value.target;
             else if (p.Effective is >=20 and <=1000) fps = p.Effective;
-            Target.Text = (pendingRate??fps).ToString();
-            pendingRate=null;
+            Target.Text = fps.ToString();
             int target = cadence?.target ?? p.Effective;
             if (keepPanel)
             {
                 panel!.ChangeDivisor(fixedDivisor);
                 Plot.MarkChange(target,true);
                 Hud.ChangeRate(target,true);
-                Status.Text = result + " · Restart game to apply";
+                Status.Text = result + " · Reiniciá el juego para aplicarlo";
                 return;
             }
             Plot.Target = target;
             Hud.Hide();
             ResetHud();
-            Hud.Effects.Text=ProfileEffects();
-            Status.Text = $"Perfil NVIDIA · {Path.GetFileName(file)}";
+            Status.Text = $"Límite NVIDIA · {Path.GetFileName(file)}";
             RefreshControls();
-            Status.ToolTip = p.Name+(DlssProfiles.Managed(p.Name)?" · DLSS overrides saved":"");
+            Status.ToolTip = p.Name;
             Stats.ToolTip = "Reiniciá el juego después de guardar el perfil.";
             string limit = p.Override switch { null => "heredado", 0 => "desactivado", _ => $"{p.Override} FPS" };
-            Stats.Text = cadence.HasValue ? $"Fixed · {cadence.Value.divisor} refreshes per frame  |  {fps} FPS target" :
+            Stats.Text = cadence.HasValue ? $"Límite anterior   ·   {fps} FPS   ·   Controlador NVIDIA" :
                 $"Límite guardado   ·   {limit}   ·   Controlador NVIDIA";
-            Plot.Reset(cadence.HasValue ? "Restart in fullscreen with V-Sync enabled.\nApply switches back to a timer cap." :
-                result == null ? "Guardá el perfil y reiniciá el juego.\nPara ajustar los FPS en vivo, volvé al inicio\ny pulsá Aplicar." :
+            Plot.Reset(cadence.HasValue ? "El perfil conserva ajustes de una versión anterior.\nPodés restaurarlos desde el menú." :
+                result == null ? "Guardá el límite y reiniciá el juego.\nSeguirá activo aunque cierres Frame At Time." :
                 result + " · Reiniciá el juego para aplicarlo.");
         }
         catch (DllNotFoundException) { Error(new NotSupportedException("NVIDIA driver required for external limits.")); }
@@ -617,7 +488,6 @@ public partial class MainWindow : Window
         string label = mode switch {
             Mode.Clock => "Reloj local · CPU",
             Mode.Direct3D => "Direct3D 11 · Present",
-            Mode.Warp => "Late warp · Present",
             _ => Path.GetFileName(exe) + " · PresentMon"
         };
         Hud.Reset(label,Plot.Target,mode is Mode.Profile or Mode.Tracking);
@@ -626,14 +496,12 @@ public partial class MainWindow : Window
     void Label()
     {
         Status.Text = mode == Mode.Clock ? "Prueba del reloj local" : "Prueba Direct3D 11";
-        if (mode == Mode.Warp) Status.Text = "Late warp test: Original left · corrected right";
         Status.ToolTip = mode == Mode.Clock ? "Local CPU timer only" : "Before each Direct3D Present";
         Stats.ToolTip = "Mean of the last 120 intervals";
         Stats.Text = "Esperando muestras…";
     }
     internal void Start(Mode next)
     {
-        if(next==Mode.Rtx) { StartRtx(rtx,fps); return; }
         Stop();
         ApplyButton.IsEnabled = Target.IsEnabled = true;
         mode = next;
@@ -643,10 +511,9 @@ public partial class MainWindow : Window
         Plot.Reset();
         Label();
         ResetHud();
-        if(mode==Mode.Warp) Hud.Effects.Text="Late Warp · demo";
         if (mode != Mode.Clock) Hud.Show();
         var queue = buffer;
-        var flag = mode switch { Mode.Clock => "--clock", Mode.Warp => "--warp", _ => "--d3d" };
+        var flag = mode==Mode.Clock ? "--clock" : "--d3d";
         Launch(probe, $"{flag} {fps}", line =>
         {
             var fields = line.Split(',');
@@ -688,7 +555,6 @@ public partial class MainWindow : Window
             ResetHud();
             using var measuredGame=Process.GetProcessById(processId);
             PlaceHud(measuredGame.MainWindowHandle);
-            Hud.Effects.Text=EffectsFor(exe);
             RefreshControls();
             Hud.Clear(benchmark ? "Return to the game · 5 s" : "Esperando tiempos de pantalla");
             Hud.Show();
@@ -783,7 +649,7 @@ public partial class MainWindow : Window
             if (p != null)
             {
                 if (!p.HasExited) p.StandardInput.Close();
-                if (!p.WaitForExit(mode==Mode.Rtx?5000:800)) p.Kill();
+                if (!p.WaitForExit(800)) p.Kill();
                 p.WaitForExit(); // Finish pending stdout callbacks.
             }
         }
@@ -803,7 +669,6 @@ public partial class MainWindow : Window
             outputSession = null;
             outputDisplay = null;
             outputStats = null;
-            RtxMeasurements=null;
             outputLines = null;
             buffer=new();
         }
@@ -814,21 +679,6 @@ public partial class MainWindow : Window
         Checkpoint();
         if (mode == Mode.Waiting) { FindAutoWindow(); return; }
         if (child == null && trace == null && replay == null && panel == null) return;
-        if(mode==Mode.Rtx)
-        {
-            try
-            {
-                if(child is {HasExited:true}) child.WaitForExit();
-                DrainOutput();
-                if(child is {HasExited:true} stopped)
-                {
-                    var msg=RtxMeasurements?.Failure ?? (stopped.ExitCode==0?"RTX scene closed":$"RTX stopped ({stopped.ExitCode})");
-                    EndOutput(msg);
-                    return;
-                }
-            }
-            catch(IOException) { EndOutput("RTX capture write failed"); return; }
-        }
         if (mode == Mode.Output)
         {
             ReadGameTelemetry();
@@ -883,7 +733,7 @@ public partial class MainWindow : Window
             }
             catch (IOException) { if (!finished) return; }
         }
-        if (mode is not (Mode.Output or Mode.Rtx) && child is { HasExited:true })
+        if (mode!=Mode.Output && child is { HasExited:true })
         {
             Stop();
             Stats.Text = "Test stopped";
@@ -934,18 +784,13 @@ public partial class MainWindow : Window
                 : $"Envíos  {output.SubmittedFps:0.#} FPS";
             Stats.ToolTip=onScreen?$"Tiempo entre cuadros en pantalla   ·   {spread}":"Envíos de la app. Sin tiempos de pantalla.";
             var gameRate=gameFps.Current;
-            Hud.OutputReading(gameRate,output.CaptureRate,automatic,fps,windowWarp);
+            Hud.OutputReading(gameRate,output.CaptureRate,automatic,fps);
             var input=gameRate??output.CaptureRate;
             string sourceName=gameRate.HasValue?"Juego":"Captura";
             InputRate.Text=input is >0?$"{sourceName}  {input:0.#} FPS":"";
             InputRate.ToolTip=gameRate.HasValue?"Presentaciones del juego medidas con PresentMon":
                 "Cuadros de Windows Graphics Capture. Para usar PresentMon, elegí Menú → Medir FPS del juego.";
-            if(!windowWarp)
-            {
-                Hud.Detail.Text=limitKey?"L3 + R3 + X   Ajustar     ·     Ctrl + Alt + L   Detener":"L3 + R3 + X   Ajustes";
-                return;
-            }
-            Hud.Detail.Text=$"{output.Warped} corregidos · {output.Reused} repetidos · {output.Gaps} huecos";
+            Hud.Detail.Text=limitKey?"L3 + R3 + X   Ajustar     ·     Ctrl + Alt + L   Detener":"L3 + R3 + X   Ajustes";
             return;
         }
         if (Plot.Mean == null)
@@ -954,18 +799,7 @@ public partial class MainWindow : Window
             if(trace!=null) Stats.Text=$"PresentMon · {Hud.Rate.Text} enviados";
             return;
         }
-        if (RtxMeasurements is { } gpu)
-        {
-            Plot.InvalidateVisual();
-            Hud.UpdateStats();
-            double ms=Plot.Mean.Value;
-            string multiplier=rtx.Factor==1 ? "FG off" :
-                gpu.Ratio<=1 ? "FG idle · focus scene" : FormattableString.Invariant($"FG {gpu.Ratio:F2}×");
-            Stats.Text=FormattableString.Invariant($"{1000/ms:F1} FPS  |  {ms:F2} ms  |  {multiplier}");
-            Hud.Detail.Text=$"{gpu.Width}×{gpu.Height} → 720p   ·   {multiplier}";
-            return;
-        }
-        var source = mode switch { Mode.Clock => "QPC (64-bit)", Mode.Direct3D or Mode.Warp => "D3D11 (64-bit)", _ => Plot.Submissions?"Envíos":"Pantalla" };
+        var source = mode switch { Mode.Clock => "QPC (64-bit)", Mode.Direct3D => "D3D11 (64-bit)", _ => Plot.Submissions?"Envíos":"Pantalla" };
         var avg = Plot.Mean!.Value;
         Stats.Text = panel == null ?
             FormattableString.Invariant($"{1000/avg:F0} FPS   ·   {avg:F2} ms   ·   {source}") :

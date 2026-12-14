@@ -4,25 +4,25 @@
       <Grid.RowDefinitions><RowDefinition Height="36"/><RowDefinition/></Grid.RowDefinitions>
       <DockPanel Margin="0,0,0,7">
         <Button Name="Sessions" Click="PickSession" Content="Historial  ▾" Width="106" Height="28" FontSize="12" ToolTip="Ver las sesiones anteriores de este juego"/>
-        <TextBlock Name="Average" VerticalAlignment="Center" FontWeight="SemiBold" Margin="12,0,0,0" Foreground="#D9E2E6"/>
+        <TextBlock Name="Average" VerticalAlignment="Center" FontWeight="SemiBold" Margin="12,0,0,0" Foreground="#E4E4E4"/>
         <TextBlock Name="P99" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="11,0,0,0" ToolTip="El 99 % de los intervalos no supera este tiempo"/>
         <TextBlock Name="AutoValue" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{StaticResource ActiveSignal}" FontSize="13"/>
       </DockPanel>
-      <Border Grid.Row="1" CornerRadius="10" Padding="9,7,11,7" BorderThickness="1" Background="#14171A" BorderBrush="#33393F">
+      <Border Grid.Row="1" CornerRadius="10" Padding="9,7,11,7" BorderThickness="1" Background="#70060606" BorderBrush="{StaticResource BorderBrush}">
         <DockPanel>
           <DockPanel DockPanel.Dock="Top" Margin="4,0,1,1">
             <TextBlock Name="Date" DockPanel.Dock="Right" Foreground="{StaticResource Muted}" FontSize="12"/>
-            <TextBlock Name="ChartTitle" Foreground="#C2CED4" FontSize="12"/>
+            <TextBlock Name="ChartTitle" Foreground="#D3D3D3" FontSize="12"/>
           </DockPanel>
           <local:TrendGraph x:Name="Chart"/>
         </DockPanel>
       </Border>
     </Grid>
-    <Border Name="Empty" Background="#14171A" BorderBrush="#34393E" BorderThickness="1" CornerRadius="10">
+    <Border Name="Empty" Background="#70060606" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="10">
       <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
         <Path Name="Wave" Data="{StaticResource Pulse}" Stroke="{StaticResource ActiveSignal}" Width="28" Height="20" Stretch="Fill" StrokeThickness="2" HorizontalAlignment="Center" Margin="0,0,0,11" StrokeLineJoin="Round"/>
         <TextBlock Name="EmptyTitle" FontSize="17" FontWeight="SemiBold" TextAlignment="Center"/>
-        <TextBlock Name="EmptyCopy" Foreground="#B1BEC6" FontSize="13" TextAlignment="Center" LineHeight="20" TextWrapping="Wrap" Margin="12,6,12,0" MaxWidth="410"/>
+        <TextBlock Name="EmptyCopy" Foreground="{StaticResource Muted}" FontSize="13" TextAlignment="Center" LineHeight="20" TextWrapping="Wrap" Margin="12,6,12,0" MaxWidth="410"/>
         <Button Name="GetStarted" Width="154" Height="34" Margin="0,13,0,0" Content="Añadir juego" Tag="{StaticResource Plus}" Style="{StaticResource Primary}"/>
       </StackPanel>
     </Border>

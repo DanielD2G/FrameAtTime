@@ -32,7 +32,7 @@ public partial class MainWindow
     internal bool Watching => meterChild!=null;
     bool PreviewAvailable => Idle || mode==Mode.Profile && panel==null && trace==null && !recording;
     bool CanControl(int pid) => PreviewAvailable ||
-        (processId==pid && ((mode==Mode.Output && !windowWarp) || mode==Mode.Tracking && !recording));
+        (processId==pid && (mode==Mode.Output || mode==Mode.Tracking && !recording));
     internal bool HasLimitKey => limitKey;
     internal void StartWatcher()
     {
@@ -141,11 +141,9 @@ public partial class MainWindow
             }
             Hud.Reset(Path.GetFileNameWithoutExtension(path),0,false);
             Hud.Clear("Esperando cuadros de la ventana");
-            Hud.Effects.Text=EffectsFor(path);
             if(mode==Mode.Profile && string.Equals(exe,path,StringComparison.OrdinalIgnoreCase))
             {
                 Hud.LimitLabel.Text=Plot.Target>0?$"Perfil {Plot.Target} FPS":"Sin límite de la app";
-                Hud.Effects.Text=ProfileEffects();
             }
             PlaceHud(window);
             Hud.Show();
@@ -242,7 +240,7 @@ public partial class MainWindow
         DismissPad();
         var window=GetForegroundWindow();
         GetWindowThreadProcessId(window,out int pid);
-        if(mode==Mode.Output && !windowWarp && pid==processId)
+        if(mode==Mode.Output && pid==processId)
         {
             EndOutput("Límite desactivado");
             lastWindow=0;

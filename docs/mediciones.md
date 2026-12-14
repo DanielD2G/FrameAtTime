@@ -59,8 +59,6 @@ Las cuatro capturas de la tabla anterior se hicieron antes de incorporar el over
 
 ![Reproducción de tiempos del juego](overlay-replay.png)
 
-En la prueba de reproyección propia se registraron 181 actualizaciones de orientación en 3 s a 60 FPS con un máximo de 0,021406 radianes. Es una medición de la corrección enviada al shader. No se ha medido una reducción de latencia de entrada ni se integró NVIDIA Reflex 2.
-
 ## Cadencia por refresco fijo
 
 En el mismo equipo se probó el perfil **Sync to fixed refresh**. Desactiva el temporizador Max Frame Rate del perfil y pide V-Sync con un intervalo entero de refrescos y frecuencia fija. El juego corrió en pantalla completa con su propia sincronización vertical activada. El perfil afecta a dos ejecutables. Se guardaron resultados y se verificó la restauración de los ajustes originales después de cada pasada.

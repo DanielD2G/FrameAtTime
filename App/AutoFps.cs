@@ -15,12 +15,10 @@ public partial class MainWindow
     void RememberLimit(int rate,bool adaptive)
     {
         draftAuto=adaptive;
-        if(!windowWarp) presets[exe]=(rate,adaptive);
+        presets[exe]=(rate,adaptive);
     }
     long nextLookup;
     (int pid,nint window) candidate;
-
-    string ProfileEffects() => DlssProfiles.Describe(profile);
 
     (int cap,bool auto) SelectedLimit(string path)
     {
@@ -43,7 +41,7 @@ public partial class MainWindow
     {
         if(mode!=Mode.Output || child==null || child.HasExited || outputDisplay==null)
             throw new IOException("La sesión de salida terminó.");
-        if(!outputDisplay.Supports(rate,windowWarp) || adaptive && windowWarp)
+        if(!outputDisplay.Supports(rate))
             throw new IOException($"Elegí entre 20 y {outputDisplay.Maximum} FPS.");
         child.StandardInput.WriteLine((adaptive?"A":"")+rate);
         limitCeiling=fps=rate;

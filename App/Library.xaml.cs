@@ -49,7 +49,7 @@ public partial class Library : UserControl
         var menu=MainWindow.Popup(Sessions);
         foreach(var run in game.Runs)
         {
-            string kind=run.Mode switch {"Imported"=>"Importada","Measured"=>"Medición","Paced"=>"Fijo",_=>run.Mode};
+            string kind=run.Mode switch {"Imported"=>"Importada","Measured"=>"Medición","Paced"=>"Fijo","Auto"=>"Auto","Benchmark"=>"Prueba",_=>"Sesión"};
             var item=MainWindow.Item(menu,$"{run.Started.LocalDateTime:dd MMM HH:mm}    ·    {kind}    ·    {run.Fps:0.#} FPS",
                 ()=>SelectRun(run),run==SelectedRun?"CheckIcon":null,run.Duration);
             if(run==SelectedRun) item.Foreground=(Brush)FindResource("ActiveSignal");
@@ -81,7 +81,7 @@ public class TrendGraph : FrameworkElement
     {
         if(Run is not {Trend.Length:>0} r || ActualWidth<55 || ActualHeight<24) return;
         var line=new SolidColorBrush(Color.FromRgb(76,225,180));
-        var grid=new Pen(new SolidColorBrush(Color.FromRgb(45,54,61)),1);
+        var grid=new Pen(new SolidColorBrush(Color.FromArgb(34,255,255,255)),1);
         double high=Math.Max(10,Math.Ceiling(r.Trend.Max()*1.08/10)*10);
         double w=ActualWidth-42,h=ActualHeight-16;
         for(int i=0;i<=2;i++)

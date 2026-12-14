@@ -8,14 +8,10 @@ if (args is ["update",var folder,var version]) return await UpdateTest.Run(folde
 if (args is ["session",var csvPath,var rateText,var startText,var endText])
     return OfflineSession.Run(csvPath,int.Parse(rateText),int.Parse(startText),int.Parse(endText));
 if (args is ["ui"]) return UiTest.Run();
+if (args is ["ui-shared"]) return UiTest.Run(shared:true);
 if (args is ["output"]) return UiTest.Run(output:true);
 if (args is ["auto-capture"]) return UiTest.Run(auto:true,captureOnly:true);
 if (args is ["auto"]) return UiTest.Run(auto:true);
-if (args is ["window-warp"]) return UiTest.Run(output:true,warp:true);
-if (args is ["rtx",var quality,var multiplier,var boost])
-    return UiTest.Run(rtx:new RtxOptions(int.Parse(quality),int.Parse(multiplier),boost=="1"));
-if (args is ["rtx",var renderMode,var multiple,var boosted,var final])
-    return UiTest.Run(rtx:new RtxOptions(int.Parse(renderMode),int.Parse(multiple),boosted=="1"),finalRate:int.Parse(final));
 if (args is ["panel",var seconds,var fps])
     return UiTest.Panel(int.Parse(seconds),int.Parse(fps));
 if (args is ["panel",var duration,var startRate,var changeAt,var endRate])
@@ -44,19 +40,18 @@ if (args is ["analyze",var path,var pid,var target])
 }
 if (args is ["displays"])
 {
-    foreach (var d in Displays.Read()) Console.WriteLine($"{d} cap={d.Cap} VRR={d.Vrr}");
+    foreach (var d in Displays.Read()) Console.WriteLine(d);
     return 0;
 }
 if (args.Length == 0)
 {
     UpdateTest.Policy();
     HistoryTest.Run();
-    var requested=new DlssValues(null,null,null,null,null);
-    if(requested.Apply(1,4)!=new DlssValues(1,2,1,2,3) ||
-        requested.Apply(2,1)!=new DlssValues(1,4,null,null,null) || requested.Apply(0,1)!=requested)
-        throw new Exception("NGX settings");
-    if(new RtxOptions() is not {Quality:2,Factor:1,UsesReflex:false} || new RtxOptions().Args(60)!="native 60 1 -1")
-        throw new Exception("Effects must start disabled");
+    var oldSync = System.Text.Json.JsonSerializer.Deserialize<Profiles.SyncBackup>(
+        """{"Original":{"Vsync":null,"Vrr":1},"Previous":{"Vsync":3,"Vrr":4},"Last":{"Vsync":2,"Vrr":4},"Divisor":2,"Target":60}""")!;
+    if (!oldSync.Matches(new(2,4),false) || !oldSync.Matches(new(3,4),true) ||
+        oldSync.Matches(new(null,1),false) || !oldSync.Matches(new(null,1),true) ||
+        oldSync.Matches(new(2,1),true)) throw new Exception("Previous driver backup compatibility");
     var pad=new PadInput();
     if(pad.Read(0,0x30,0,false)!=PadAction.None || pad.Read(0,0x4030,10,false)!=PadAction.Toggle ||
         pad.Read(0,0x4030,20,true)!=PadAction.None || pad.Read(1,4096,22,true)!=PadAction.None ||
@@ -68,24 +63,21 @@ if (args.Length == 0)
     if(gameFps.Add(12.5)!=800 || gameFps.Current!=80 || gameFps.Add(double.NaN)!=null || gameFps.Current!=null)
         throw new Exception("Game rate measurement");
     var paced=new OutputStats();
-    for(int i=0;i<40;i++) paced.Read($"80,1,12.5,{(i+1)*125000},0,0,0,0,0,0,0,300,10000000,2,0,23,0,1,80");
+    for(int i=0;i<40;i++) paced.Read($"80,1,12.5,{(i+1)*125000},0,0,0,0,0,0,0,300,10000000,2,0,23,1,80");
     if(paced.CaptureRate!=80 || paced.AutoInput!=80 || paced.SubmittedFps!=80 || paced.Gaps!=39)
         throw new Exception("Missing display telemetry");
-    Console.WriteLine("Gamepad, effects defaults and independent FPS measurements passed.");
-    var gpu=new RtxStats();
-    if(gpu.Read("fps,time_s,interval_ms,sl_presented,input_w,input_h")!=null ||
-       gpu.Read("60,0.3,NaN,2,853,480")!=null || gpu.Read("60,0.3,16.6,2,853,480") is not {Fps:60} ||
-       gpu.Read("60,0.4,16.6,1,853,480")==null || gpu.Ratio!=1.5 || gpu.Presented!=3 ||
-       gpu.Read("30,0.5,33.3,1,1280,720")==null || gpu.Ratio!=1 || gpu.Width!=1280 ||
-       gpu.Read("error,Unsupported")!=null || gpu.Failure!="Unsupported") throw new Exception("RTX telemetry");
+    Console.WriteLine("Gamepad and independent FPS measurements passed.");
     var output = new OutputStats();
-    var rotation = new OutputStats();
-    rotation.Read("120,0.01,8.33,123,0,1,1,1,1,100,1,300,10000000,2,0,23,1");
-    if(rotation.Warped!=1 || rotation.Samples!=1) throw new Exception("Warp telemetry");
-    rotation.Read("120,0.02,8.33,83123,0,1,2,2,2,83100,1,83300,10000000,3,0,23,0,2,59.955");
-    if(rotation.AutoInput!=59.955 || rotation.Samples!=2 ||
-        rotation.Read("120,0.03,8.33,166123,0,1,3,3,3,166100,1,166300,10000000,4,0,23,0,1,NaN")!=null)
+    var inputs = new OutputStats();
+    inputs.Read("120,0.01,8.33,123,0,1,1,1,1,100,1,300,10000000,2,0,23,1,-1");
+    if(inputs.Captured!=1 || inputs.AutoInput!=null) throw new Exception("Fixed output telemetry");
+    inputs.Read("120,0.02,8.33,83123,0,1,2,2,2,83100,1,83300,10000000,3,0,23,2,59.955");
+    if(inputs.AutoInput!=59.955 || inputs.Captured!=2 || inputs.Samples!=2 ||
+        inputs.Read("120,0.03,8.33,166123,0,1,3,3,3,166100,1,166300,10000000,4,0,23,1,NaN")!=null ||
+        inputs.Read("120,0.03,8.33,166123,0,1,3,3,3,166100,1,166300,10000000,4,0,23,9,80")!=null)
         throw new Exception("Auto FPS telemetry");
+    if(inputs.Read("120,0.03,8.33,166123,0,1,3,3,3,166100,1,166300,10000000,4,0,23,0,3,60")==null ||
+        inputs.Captured!=3 || inputs.AutoInput!=60) throw new Exception("Legacy output telemetry");
     if (output.Read("60,0,16.62,123,0,2,101,302,302,1000") != null ||
         output.Read("60,0,16.65,166790,0,2,102,304,304,167667") is not { Fault:false, Shown:>0 } ||
         output.Read("60,0,16.64,166790,1,2,103,306,306,334333") is not { Fault:true } ||
@@ -126,7 +118,7 @@ if (args.Length == 0)
     Feed(144,40,7.06);
     if (stability.Stable) throw new Exception("Relative error");
     Console.WriteLine("Gray/green timing transitions passed.");
-    var panel = new Display("test","LG",120,null);
+    var panel = new Display("test","LG",120);
     if (panel.Divisor(60)!=2 || panel.Divisor(30)!=4 || panel.Divisor(40)!=3 || panel.Divisor(120)!=1
         || panel.Divisor(59)!=0 || panel.Divisor(117)!=0 || panel.Divisor(0)!=0 ||
         (panel with { Hertz = 119.88 }).Divisor(60)!=2) throw new Exception("Invalid sync divisor");
@@ -134,10 +126,8 @@ if (args.Length == 0)
     if ((flip with { Token=0, Timestamp=1010 }).Since(flip) == null ||
         (flip with { Token=1, Timestamp=1010 }).Since(flip) != null ||
         (flip with { Token=0 }).Since(flip) != null) throw new Exception("Invalid flip interval");
-    if (new Display("test","TV",119.88,null).Cap != 117 ||
-        new Display("test","TV",0,null).Cap != null ||
-        new VrrState(18).Description == "VRR active" || new VrrState(23).Description != "VRR active")
-        throw new Exception("Display properties");
+    if ((panel with { Hertz=119.88 }).Maximum!=120 || !panel.Supports(117) ||
+        panel.Supports(121) || panel.Supports(19)) throw new Exception("Display limits");
     if (!string.Equals(ExecutablePath.ForPid(Environment.ProcessId),Environment.ProcessPath,StringComparison.OrdinalIgnoreCase))
         throw new Exception("Executable path");
     var legacy = new PresentCsv(8);
@@ -164,64 +154,6 @@ foreach (string arg in args)
     if (arg == "read") continue;
     if (p.Exists && (!Profiles.Managed(p) || p.Apps != 1 || p.Name != "Frame At Time - " + exe.ToLowerInvariant()))
         throw new Exception("Not an isolated test profile.");
-    if(arg=="dlss-profile")
-    {
-        if(p.Exists || Profiles.Managed(p) || DlssProfiles.Managed(p.Name)) throw new Exception("Expected unused probe name.");
-        try
-        {
-            Profiles.Change(exe,60,p.Name,p.Apps);
-            using var isolated=new Nvidia(exe);
-            if(isolated.Apps!=1 || isolated.Name!=p.Name) throw new Exception("Unexpected probe profile.");
-            var original=isolated.ReadDlss();
-            foreach(var (mode,factor) in new[]{(1,2),(2,4),(3,6),(4,1),(0,1)})
-            {
-                DlssProfiles.Change(exe,p.Name,1,mode,factor);
-                using var result=new Nvidia(exe);
-                if(result.ReadDlss()!=original.Apply(mode,factor) || result.Override!=60) throw new Exception("NGX roundtrip failed");
-            }
-        }
-        finally
-        {
-            using var current=new Nvidia(exe);
-            if(DlssProfiles.Managed(p.Name)) DlssProfiles.Change(exe,p.Name,1,0,1);
-            if(Profiles.Managed(current)) Profiles.Change(exe,0,current.Name,current.Apps);
-        }
-        using var clean=new Nvidia(exe);
-        if(clean.Exists || Profiles.Managed(clean) || DlssProfiles.Managed(clean.Name)) throw new Exception("Profile not restored.");
-        Console.WriteLine("DLSS overrides, independent limiter and restoration verified.");
-        continue;
-    }
-    if (arg == "fixed")
-    {
-        if (p.Exists || Profiles.Managed(p)) throw new Exception("Probe must have no profile initially.");
-        try
-        {
-            void Apply(int fps, int sync)
-            {
-                using var before = new Nvidia(exe);
-                Profiles.Change(exe, fps, before.Name,before.Apps,sync);
-                using var afterChange = new Nvidia(exe);
-                Show(afterChange);
-                if (afterChange.Sync != (sync == 0 ? p.Sync : SyncOverrides.Fixed(sync)) ||
-                    afterChange.Override != (sync == 0 ? fps : 0) ||
-                    (sync > 0 && Profiles.FixedRate(afterChange) != (sync,fps)))
-                    throw new Exception("Unexpected settings after change");
-            }
-            Apply(60,2);
-            Apply(30,4);
-            Apply(117,0);
-            Apply(40,3);
-            Apply(120,1);
-        }
-        finally
-        {
-            using var current = new Nvidia(exe);
-            if (Profiles.Managed(current)) Profiles.Change(exe,0,current.Name,current.Apps);
-        }
-        using var restored = new Nvidia(exe);
-        if (restored.Exists || Profiles.Managed(restored)) throw new Exception("Restore failed");
-        continue;
-    }
     Profiles.Change(exe, int.Parse(arg), p.Name, p.Apps);
     using var after = new Nvidia(exe);
     Show(after);

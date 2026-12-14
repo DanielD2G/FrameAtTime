@@ -9,20 +9,18 @@ $zipPath = Join-Path $release $zipName
 $actual = (Get-Item -LiteralPath "$out\FrameAtTime.dll").VersionInfo.ProductVersion.Split('+')[0]
 if ($actual -cne $Version) { throw "Expected version $Version, built $actual" }
 
-# Allow only the app, its helpers and documentation. Never ship the SDK, tests,
-# third-party RTX runtime DLLs, raw user traces or local build intermediates.
+# Only ship the app, its runtime helpers and documentation.
 $files = [ordered]@{}
 foreach ($name in @(
     'FrameAtTime.exe', 'FrameAtTime.dll', 'FrameAtTime.Advice.dll', 'Velopack.dll', 'FrameAtTime.runtimeconfig.json',
     'FrameAtTime.deps.json', 'FrameAtTime.Probe.exe', 'FrameAtTime.Output.exe',
-    'RTX/FrameAtTime.RTX.exe', 'PresentMon-2.3.0-x64.exe'
+    'PresentMon-2.3.0-x64.exe'
 )) {
     $files[$name] = Join-Path $out $name
 }
 foreach ($name in @('LICENSE','README.md','README.es.md','docs/PresentMon-LICENSE.txt','docs/Velopack-LICENSE.txt')) {
     $files[$name] = Join-Path $root $name
 }
-$files['Get-Streamline.ps1'] = Join-Path $PSScriptRoot 'Get-Streamline.ps1'
 foreach ($item in Get-ChildItem -LiteralPath "$root\docs" -File) {
     if ($item.Extension -in '.png','.svg','.csv','.md') { $files["docs/$($item.Name)"] = $item.FullName }
 }

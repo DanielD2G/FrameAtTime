@@ -25,7 +25,7 @@ internal sealed class Prompt : Window
     internal bool ShowMessage(string message,string? accept)
     {
         var text=new TextBlock {Text=message,TextWrapping=TextWrapping.Wrap,LineHeight=21,
-            Foreground=new SolidColorBrush(Color.FromRgb(201,212,221))};
+            Foreground=new SolidColorBrush(Color.FromRgb(218,218,218))};
         body.Children.Add(new ScrollViewer {MaxHeight=340,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Content=text});
         var actions=new StackPanel {Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,20,0,0)};
         if(accept!=null)

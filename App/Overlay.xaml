@@ -1,9 +1,9 @@
-<Window x:Class="FrameAtTime.Overlay" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:FrameAtTime" Title="Frame At Time · HUD" Width="364" Height="225" WindowStyle="None" AllowsTransparency="True" Background="Transparent" Foreground="White" Topmost="True" ShowInTaskbar="False" ShowActivated="False" Focusable="False" ResizeMode="NoResize" UseLayoutRounding="True" FontFamily="Segoe UI" TextOptions.TextFormattingMode="Display">
-  <Border Background="#F510151A" BorderBrush="#425053" BorderThickness="1" CornerRadius="14" Padding="15,12">
+<Window x:Class="FrameAtTime.Overlay" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:FrameAtTime" Title="Frame At Time · HUD" Width="364" WindowStyle="None" AllowsTransparency="True" Background="Transparent" Foreground="White" Topmost="True" ShowInTaskbar="False" ShowActivated="False" Focusable="False" ResizeMode="NoResize" UseLayoutRounding="True" FontFamily="Segoe UI" TextOptions.TextFormattingMode="Display">
+  <Border Background="{StaticResource HudGlass}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="14" Padding="15,12">
     <StackPanel>
       <DockPanel Height="21">
-        <TextBlock Text="Ctrl + Alt + F" Name="Shortcut" DockPanel.Dock="Right" FontSize="12" Foreground="#A3B3BF"/>
-        <TextBlock Name="SourceLabel" FontSize="13" FontWeight="SemiBold" Foreground="#C2CDD5" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
+        <TextBlock Text="Ctrl + Alt + F" Name="Shortcut" DockPanel.Dock="Right" FontSize="12" Foreground="{StaticResource Muted}"/>
+        <TextBlock Name="SourceLabel" FontSize="13" FontWeight="SemiBold" Foreground="#D5D5D5" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
       </DockPanel>
       <DockPanel Height="41">
         <TextBlock Name="Timing" DockPanel.Dock="Right" FontSize="20" FontWeight="Medium" VerticalAlignment="Center"/>
@@ -11,13 +11,12 @@
       </DockPanel>
       <DockPanel Height="24">
         <TextBlock Name="LimitLabel" DockPanel.Dock="Right" FontSize="13" Foreground="{StaticResource ActiveSignal}" FontWeight="SemiBold" Text="Sin límite"/>
-        <TextBlock Name="DataSource" FontSize="13" Foreground="#B8CAD5" TextTrimming="CharacterEllipsis"/>
+        <TextBlock Name="DataSource" FontSize="13" Foreground="#D0D0D0" TextTrimming="CharacterEllipsis"/>
       </DockPanel>
       <local:Graph x:Name="Plot" Height="57" Margin="0,3,0,4"/>
-      <TextBlock Name="Detail" Height="23" VerticalAlignment="Center" Foreground="#D6DFDB" FontSize="12" TextTrimming="CharacterEllipsis"/>
-      <TextBlock Name="Effects" FontSize="12" Foreground="#A2B3C0" TextTrimming="CharacterEllipsis"/>
+      <TextBlock Name="Detail" Height="23" VerticalAlignment="Center" Foreground="#E2E2E2" FontSize="12" TextTrimming="CharacterEllipsis"/>
       <StackPanel Name="Controls" Visibility="Collapsed" Margin="0,13,0,0">
-        <Border BorderBrush="#38454D" BorderThickness="0,1,0,0" Padding="0,10,0,8">
+        <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="0,10,0,8">
           <TextBlock Text="Ajustes de la partida" FontSize="16" FontWeight="SemiBold"/>
         </Border>
         <Border Name="ModeRow" Padding="11,8" CornerRadius="7"><DockPanel>
@@ -29,7 +28,7 @@
         <Border Name="HudRow" Padding="11,8" CornerRadius="7"><DockPanel>
           <TextBlock Name="HudValue" DockPanel.Dock="Right" FontWeight="SemiBold"/><TextBlock Text="Mostrar medidor"/>
         </DockPanel></Border>
-        <TextBlock Name="PadHint" Margin="1,10,0,0" Foreground="#A9BDC7" FontSize="12" Text="↑ ↓ Elegir      ← → Ajustar      LB / RB ±5 FPS"/>
+        <TextBlock Name="PadHint" Margin="1,10,0,0" Foreground="{StaticResource Muted}" FontSize="12" Text="↑ ↓ Elegir      ← → Ajustar      LB / RB ±5 FPS"/>
         <DockPanel Margin="0,10,0,0">
           <TextBlock Foreground="#FFACA6" DockPanel.Dock="Right" FontWeight="SemiBold" Text="B   Cancelar"/>
           <TextBlock Foreground="{StaticResource ActiveSignal}" FontWeight="SemiBold" Text="A   Aplicar cambios"/>

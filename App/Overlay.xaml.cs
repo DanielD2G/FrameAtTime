@@ -25,9 +25,11 @@ public partial class Overlay : Window
     double peakError;
     bool external;
     internal int Frames => frames;
+    internal const double CompactHeight=202;
     public Overlay()
     {
         InitializeComponent();
+        Height=CompactHeight;
         Left = SystemParameters.WorkArea.Left+18;
         Top = SystemParameters.WorkArea.Top+18;
     }
@@ -45,7 +47,6 @@ public partial class Overlay : Window
         peakError = 0;
         SourceLabel.Text = name;
         Plot.Target = target;
-        Effects.Text=DlssProfiles.Disabled;
         LimitLabel.Text=target>0?$"Objetivo {target} FPS":"Sin límite";
         Clear("Esperando cuadros");
     }
@@ -115,7 +116,7 @@ public partial class Overlay : Window
         Detail.Text = FormattableString.Invariant($"p99 {p99:0.00} ms   ·   {tail}") + (Plot.Target > 0 ? $"   ·   objetivo {Plot.Target}" : "");
         Plot.InvalidateVisual();
     }
-    internal void OutputReading(double? game,double? capture,bool auto,int target,bool warp)
+    internal void OutputReading(double? game,double? capture,bool auto,int target)
     {
         if(!IsVisible) return;
         var output=Rate.Text;
@@ -129,7 +130,6 @@ public partial class Overlay : Window
         }
         else SourceLabel.Text=source;
         LimitLabel.Text=(auto?"Auto":"Fijo")+$"   {target} FPS";
-        if(warp) Effects.Text="Window Warp activo";
     }
 
     internal void UpdatePanel(PanelTrace trace)
