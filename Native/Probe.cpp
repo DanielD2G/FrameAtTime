@@ -108,9 +108,11 @@ public:
 // Benchmark: --d3d FPS seconds. Live preview: --clock or --d3d FPS, stdin updates.
 int main(int argc, char** argv) {
     if (argc != 3 && argc != 4) return 1;
-    const bool dx12 = std::string_view(argv[1]) == "--source12";
-    const bool source = dx12 || std::string_view(argv[1]) == "--source";
-    const bool plain = std::string_view(argv[1]) == "--plain";
+    // --plain/--plain12: a renderer without integration, for the injector tests.
+    const bool plain12 = std::string_view(argv[1]) == "--plain12";
+    const bool dx12 = plain12 || std::string_view(argv[1]) == "--source12";
+    const bool source = !plain12 && (dx12 || std::string_view(argv[1]) == "--source");
+    const bool plain = plain12 || std::string_view(argv[1]) == "--plain";
     const bool graphics = source || plain || std::string_view(argv[1]) == "--d3d";
     if (!graphics && std::string_view(argv[1]) != "--clock") return 1;
     const bool live = argc == 3;

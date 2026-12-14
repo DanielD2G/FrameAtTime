@@ -6,7 +6,7 @@
 
 Esta rama prueba un limitador de FPS para Windows x64. El objetivo es cambiar los FPS de un juego en marcha desde una sola ventana y ver el tiempo real entre cuadros.
 
-**Estado actual**. Para limitar los FPS, el propio juego tiene que cargar `FrameAtTime.Pacer.dll` y llamarla antes de cada `Present`. Las pruebas usan nuestra escena Direct3D 11 y 12. Dragon Sword carece de esta integración. En ese caso, la aplicación puede medir con PresentMon y el límite en vivo no se puede aplicar. No se genera una copia de la ventana del juego.
+**Estado actual**. Si el juego no integra `FrameAtTime.Pacer.dll`, al pulsar **Aplicar** la aplicación carga esa misma DLL, y ninguna otra, en el juego elegido y regula su `Present` de Direct3D 11 o 12. Solo se aplica a juegos de 64 bits abiertos por el mismo usuario, sin anticheat. Los juegos con anticheat, los procesos protegidos o elevados y los programas que no son juegos se rechazan con su motivo. Al detener o cerrar Frame At Time, el juego sigue sin límite. La [prueba en Dragon Sword](INYECTOR.md) confirmó el límite a 30 FPS en una sesión existente. Falta probar el arranque limpio. No se genera una copia de la ventana del juego.
 
 | Fijo a 60 FPS | Cambio en vivo a 30 FPS |
 | --- | --- |
@@ -48,6 +48,8 @@ Se necesitan Windows x64, .NET 8 SDK, Visual Studio 2022 con herramientas C++ x6
 .\Tests\Get-PresentMon.ps1
 .\out\tests\Tests.exe output
 .\out\tests\Tests.exe output12
+.\out\tests\Tests.exe inject
+.\out\tests\Tests.exe inject12
 .\out\tests\Tests.exe auto
 .\out\tests\Tests.exe games-sim
 .\out\tests\Tests.exe home

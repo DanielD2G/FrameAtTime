@@ -104,7 +104,7 @@ public partial class MainWindow
         Stats.Text=auto?"El límite se ajustará al rendimiento del juego.":"El límite se mantendrá fijo.";
         Stats.ToolTip="Se iniciará al detectar la ventana de este ejecutable.";
         Plot.Target=0;
-        Plot.Reset("Abrí un juego con integración de Frame At Time.\nPodés minimizar Frame At Time.");
+        Plot.Reset("Abrí el juego seleccionado.\nPodés minimizar Frame At Time.");
     }
 
     void FindAutoWindow()

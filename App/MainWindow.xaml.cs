@@ -234,7 +234,7 @@ public partial class MainWindow : Window
             "Añadí el ejecutable del juego. El HUD indica si mide los FPS del juego, de PresentMon o de una prueba local.\n\n"+
             (HasShortcut?"Ctrl + Alt + F muestra el HUD. ":"Ctrl + Alt + F está ocupado. ")+
             (limitKey?"Ctrl + Alt + L alterna el límite. ":"Ctrl + Alt + L está ocupado. ")+
-            "Con mando, presioná L3 + R3 + X y usá la cruceta. A aplica y B cancela.\n\nAuto y Fijo necesitan que el juego integre Frame At Time. El límite de NVIDIA se guarda por separado y requiere reiniciar el juego."),"HelpIcon");
+            "Con mando, presioná L3 + R3 + X y usá la cruceta. A aplica y B cancela.\n\nEn juegos compatibles sin integración, Aplicar carga FrameAtTime.Pacer.dll. Usalo solo en juegos offline sin anticheat. El límite de NVIDIA se guarda por separado y requiere reiniciar el juego."),"HelpIcon");
         if(tray!=null) Item(m,updates?.Pending==true?"Salir y actualizar":"Salir de Frame At Time",Quit,"Power");
         m.IsOpen=true;
     }
@@ -288,12 +288,7 @@ public partial class MainWindow : Window
             throw new IOException("Another session is already pacing this window.");
         }
         PresentStream stream;
-        try { stream=new PresentStream(id,window); }
-        catch(FileNotFoundException)
-        {
-            session.Dispose();
-            throw new FileNotFoundException("Juego sin integración con Frame At Time. Podés medir con PresentMon desde el menú.");
-        }
+        try { stream=Connect(id,window); }
         catch { session.Dispose(); throw; }
         Stop();
         outputSession=session;
@@ -323,6 +318,25 @@ public partial class MainWindow : Window
         Status.ToolTip = path;
         Stats.Text = "Esperando al renderizador…";
         Stats.ToolTip = "Intervalos entre llamadas a Present del juego";
+    }
+
+    // Integrated renderers already publish a stream. Otherwise load Frame At Time's own DLL into
+    // the chosen game and wait for its first paced Present to open the channel.
+    internal static PresentStream Connect(int id,nint window)
+    {
+        try { return new PresentStream(id,window); }
+        catch(FileNotFoundException) { }
+        Injector.Attach(id,window);
+        var until=Environment.TickCount64+3000;
+        for(;;)
+        {
+            try { return new PresentStream(id,window); }
+            catch(FileNotFoundException) when(Environment.TickCount64<until) { Thread.Sleep(50); }
+            catch(FileNotFoundException)
+            {
+                throw new FileNotFoundException("El juego no presentó cuadros. Volvé al juego y pulsá Aplicar otra vez.");
+            }
+        }
     }
 
     void DrainOutput()

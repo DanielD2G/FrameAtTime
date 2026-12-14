@@ -120,7 +120,7 @@ static class UiTest
             app.InitializeComponent();
 
             var history=home ? new GameHistory(GameHistory.DefaultPath) :
-                auto || games ? new GameHistory(Path.Combine(AppContext.BaseDirectory,$"test-{Guid.NewGuid():N}.json")) : null;
+                auto || games || output ? new GameHistory(Path.Combine(AppContext.BaseDirectory,$"test-{Guid.NewGuid():N}.json")) : null;
             string testGame=Path.Combine(AppContext.BaseDirectory,"FrameAtTime.Probe.exe");
             if(games) history!.Save(testGame);
             nint activeWindow=0;
@@ -443,13 +443,17 @@ static class UiTest
                     if (output)
                     {
                         string path = Path.Combine(AppContext.BaseDirectory,"FrameAtTime.Probe.exe");
-                        using(var plain=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path,"--plain 90 2") {
+                        using(var plain=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path,dx12?"--plain12 90 4":"--plain 90 4") {
                             UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true })!)
                         {
                             var plainLog=plain.StandardOutput.ReadToEndAsync();
                             await Task.Delay(700);
-                            try { win.StartOutput(path,plain.Id,60); throw new Exception("Unconnected game was shown as limited."); }
-                            catch(FileNotFoundException ex) when(ex.Message.Contains("sin integración")) {}
+                            try { using var absent=new PresentStream(plain.Id,plain.MainWindowHandle); throw new Exception("Unexpected session before Apply"); }
+                            catch(FileNotFoundException) {}
+                            win.StartOutput(path,plain.Id,60);
+                            await Task.Delay(1400);
+                            Assert(win.Plot.Limiting && win.Hud.Plot.Limiting && win.Plot.Mean is >15 and <18);
+                            Click(win.AutoButton);
                             Assert(win.Idle && !win.Plot.Limiting && !win.Hud.Plot.Limiting);
                             await plain.WaitForExitAsync();
                             await plainLog;

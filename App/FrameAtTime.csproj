@@ -14,4 +14,16 @@
   <ItemGroup><PackageReference Include="Velopack" Version="1.2.161" /></ItemGroup>
   <ItemGroup><InternalsVisibleTo Include="Tests" /></ItemGroup>
   <ItemGroup><Resource Include="..\docs\FrameAtTime.png" Link="FrameAtTime.png" /></ItemGroup>
+  <!-- The injector only loads the exact Pacer DLL built with this app (build.cmd compiles it first). -->
+  <Target Name="PacerHash" BeforeTargets="CoreGenerateAssemblyInfo" Condition="Exists('..\out\FrameAtTime.Pacer.dll')">
+    <GetFileHash Files="..\out\FrameAtTime.Pacer.dll" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Hash" PropertyName="PacerSha256" />
+    </GetFileHash>
+    <ItemGroup>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>PacerSha256</_Parameter1>
+        <_Parameter2>$(PacerSha256)</_Parameter2>
+      </AssemblyAttribute>
+    </ItemGroup>
+  </Target>
 </Project>

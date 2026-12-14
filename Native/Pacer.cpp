@@ -1,4 +1,4 @@
-#include "PresentLimiter.hpp"
+#include "Attach.hpp"
 
 extern "C" {
 __declspec(dllexport) Stream *FrameAtTimeCreate(HWND window) {
@@ -8,4 +8,8 @@ __declspec(dllexport) Stream *FrameAtTimeCreate(HWND window) {
 }
 __declspec(dllexport) void FrameAtTimePresent(Stream *stream) { if(stream) stream->present(); }
 __declspec(dllexport) void FrameAtTimeDestroy(Stream *stream) { delete stream; }
+// Thread entry used by FrameAtTime.exe after loading this DLL into the chosen game.
+__declspec(dllexport) DWORD WINAPI FrameAtTimeAttach(void *window) {
+    return frame_at_time::attach::run(static_cast<HWND>(window));
+}
 }

@@ -6,7 +6,7 @@
 
 Frame At Time is an open-source frame limiter for Windows x64. The goal is to change the frame rate of a running game from a single window and see the effect on individual frame times.
 
-**Current scope**. Live limiting requires the renderer to load `FrameAtTime.Pacer.dll` and call it before each `Present`. The Direct3D 11 and 12 test scenes implement that interface. Dragon Sword does not. For games without this integration, PresentMon can measure frame times. The app cannot apply a live limit to those games. This branch removes the captured-window output used by version 0.7.0.
+**Current scope**. When a game lacks the `FrameAtTime.Pacer.dll` integration, **Aplicar** loads that same DLL, and no other, into the chosen game and paces its Direct3D 11 or 12 `Present`. It only applies to 64-bit games run by the same user without anticheat. Games with anticheat, protected or elevated processes and non-game programs are refused with the reason. Stopping or closing Frame At Time leaves the game running unlimited. A [Dragon Sword test](INYECTOR.md) confirmed the 30 FPS cap in an existing session. A fresh launch still needs testing. This branch removes the captured-window output used by version 0.7.0.
 
 | Fixed at 60 FPS | Live switch to 30 FPS |
 | --- | --- |
@@ -48,6 +48,8 @@ Use Windows x64, .NET 8 SDK, Visual Studio 2022 with x64 C++ tools and the Windo
 .\Tests\Get-PresentMon.ps1
 .\out\tests\Tests.exe output
 .\out\tests\Tests.exe output12
+.\out\tests\Tests.exe inject
+.\out\tests\Tests.exe inject12
 .\out\tests\Tests.exe auto
 .\out\tests\Tests.exe games-sim
 .\out\tests\Tests.exe home
