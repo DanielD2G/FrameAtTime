@@ -130,7 +130,10 @@ public partial class MainWindow
     void ShowLimitHint()
     {
         Notice.Text=HasLimitChanges?"Pulsá Aplicar para confirmar los cambios o Esc para descartarlos.":
-            automatic?$"Auto · máximo {limitCeiling} FPS":"Límite fijo dentro del juego";
+            pacing.Enabled && renderer is { SupportsLowLatency:false }?
+                "Reiniciá el juego para usar todas las mejoras de baja latencia.":
+            automatic?$"Auto · máximo {limitCeiling} FPS"+(pacing.Enabled?" · Baja latencia":""):
+            pacing.Enabled?"Baja latencia activada":"Límite fijo dentro del juego";
     }
 
     void ToggleHudClick(object sender,RoutedEventArgs e)

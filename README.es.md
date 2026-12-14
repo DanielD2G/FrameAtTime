@@ -49,12 +49,20 @@ Auto descuenta su propia espera para estimar el rendimiento disponible. Baja el 
 
 El historial distingue los límites fijos y los cambios de Auto. Podés seguir consultando las mediciones guardadas con versiones anteriores. El archivo `%LOCALAPPDATA%\FrameAtTime\history.json` guarda hasta 64 juegos, 12 sesiones por juego y 64 puntos por curva, con un máximo de 512 KiB. La app procesa los datos en memoria y no crea un CSV por sesión.
 
+## Baja latencia
+
+En **Menú y ajustes**, activá **Baja latencia** con un solo interruptor. Funciona con Fijo y Auto. Al activarlo aparece **Avanzado…** para personalizar la espera antes del próximo cuadro, la espera adaptativa, la compensación experimental y la espera final en ensamblador. La primera vez se activan las cuatro. Al apagar el interruptor se desactivan todas y la app recuerda tu selección durante la sesión.
+
+El efecto depende de cuándo lea los controles el juego. La DLL no genera pulsaciones ni cambia la frecuencia de simulación de juegos externos. Ver [pruebas y límites del método](docs/latencia.md).
+
 ## Compilación y pruebas
 
 Se necesitan Windows x64, .NET 8 SDK, Visual Studio 2022 con herramientas C++ x64 y Windows SDK. Las pruebas gráficas requieren una GPU y un escritorio activo.
 
 ```powershell
 .\build.cmd
+.\out\tests\Tests.exe input
+.\out\tests\Tests.exe input12
 .\out\tests\Tests.exe output
 .\out\tests\Tests.exe output12
 .\out\tests\Tests.exe inject
@@ -72,6 +80,8 @@ Se necesitan Windows x64, .NET 8 SDK, Visual Studio 2022 con herramientas C++ x6
 
 Para probar a mano, ejecutá `.\out\FrameAtTime.exe`, activá **Auto global** y en otra terminal ejecutá `.\out\FrameAtTime.Probe.exe --source12 120`. Dejá la ventana de prueba en primer plano hasta que el indicador se ponga verde. Escribí 0 en la terminal de la escena para cerrarla.
 
+Para comparar los controles, usá `.\out\FrameAtTime.Probe.exe --mouse12 240` y aplicá **Fijo → 30 FPS**. Volvé a la ventana de la escena. La barra sigue al mouse y cambia de color con cada clic izquierdo detectado. Probá activar y desactivar **Baja latencia**. Solo la escena de prueba lee el mouse a 240 Hz y solo dentro de su ventana activa. Usá `--mouse` para Direct3D 11.
+
 ## Integración en un motor propio
 
 Incluí [PacerClient.hpp](Native/PacerClient.hpp) y [FramePacer.hpp](Native/FramePacer.hpp). Colocá la DLL de la compilación junto al ejecutable de tu motor. Usá una instancia por ventana en el hilo que presenta los cuadros. La sesión tiene que ser offline y autorizar expresamente la integración. Con una sesión desconocida o protegida, `connect` devuelve falso.
@@ -84,11 +94,14 @@ client.connect(hwnd, frame_at_time::Session::OfflineOptIn);
 while (running) {
     render();
     client.beforePresent();
-    swapChain->Present(0, flags);
+    const HRESULT result = swapChain->Present(0, flags);
+    client.afterPresent(result);
 }
 ```
 
 La aplicación de escritorio envía el objetivo por una región de memoria compartida exclusiva de la ventana. La DLL libera el límite si deja de recibir señales durante dos segundos. El ejemplo completo está en [Probe.cpp](Native/Probe.cpp).
+
+Para procesar controles independientemente del renderizado, [InputSampler.hpp](Native/InputSampler.hpp) ofrece `sampleInput240(Session::OfflineOptIn, poll)` en C++20. Conservá el `std::jthread` devuelto mientras el juego esté activo. El motor provee una función breve y segura para otro hilo, controla el foco y sincroniza los datos. La escena conserva las pulsaciones entre cuadros y usa la última posición disponible al actualizar. La frecuencia física del dispositivo y los pasos de simulación siguen siendo independientes.
 
 ## Distribución
 

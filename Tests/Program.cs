@@ -10,6 +10,8 @@ if (args is ["ui-shared"]) return UiTest.Run(shared:true);
 if (args is ["output"]) return UiTest.Run(output:true);
 if (args is ["output12"]) return UiTest.Run(output:true,dx12:true);
 if (args is ["auto"]) return UiTest.Run(auto:true);
+if (args is ["input"]) return TimingTest.Input(false);
+if (args is ["input12"]) return TimingTest.Input(true);
 if (args is ["inject"]) return InjectTest.Run(dx12:false);
 if (args is ["inject12"]) return InjectTest.Run(dx12:true);
 if (args is ["game",var gamePid,var phaseSeconds]) return InjectTest.Game(int.Parse(gamePid),int.Parse(phaseSeconds));
@@ -26,6 +28,8 @@ if (args.Length == 0)
 {
     GlobalAutoTest.Policy();
     UpdateTest.Policy();
+    InjectTest.CheckBuild();
+    TimingTest.Check();
     HistoryTest.Run();
     var pad=new PadInput();
     if(pad.Read(0,0x30,0,false)!=PadAction.None || pad.Read(0,0x4030,10,false)!=PadAction.Toggle ||

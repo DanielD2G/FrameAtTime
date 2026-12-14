@@ -160,6 +160,7 @@ public partial class MainWindow : Window
         var m = Popup(sender);
         if(Idle && Home.Selected is { } selected) GameOptions(m,selected);
         if(!Idle) Switch(m,"Mostrar HUD al abrir un juego",meterEnabled,()=>SetMeter(!meterEnabled),"Pulse");
+        LatencyMenu(m,(Button)sender);
         if(m.Items.Count>0) m.Items.Add(new Separator());
         if (updates != null) Item(m, updates.Label, CheckUpdates,"Download");
         Item(m,"Cómo funciona",()=>Prompt.Info(this,"Cómo funciona",
@@ -226,7 +227,7 @@ public partial class MainWindow : Window
         mode=Mode.Output;
         timer.Start();
         lastSample=Environment.TickCount64;
-        session.Stream.Set(rate,auto);
+        SetPacing(rate,auto);
         processId=id;
         exe=path;
         ShowMeter();
@@ -246,7 +247,6 @@ public partial class MainWindow : Window
         RefreshControls();
         Status.ToolTip = path;
         Stats.Text = "Esperando al renderizador…";
-        Stats.ToolTip = "Intervalos entre llamadas a Present del juego";
     }
 
     // Integrated renderers already publish a stream. Otherwise load Frame At Time's own DLL into
@@ -355,6 +355,7 @@ public partial class MainWindow : Window
         if (mode!=Mode.Output || renderer==null) return;
         if(!renderer.Connected) { EndOutput("Sesión detenida · juego desconectado"); return; }
         renderer.Renew();
+        UpdateCosts();
         if (!DrainOutput())
         {
             if (Environment.TickCount64-lastSample>4000)

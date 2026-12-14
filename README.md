@@ -49,12 +49,20 @@ Auto estimates capacity by excluding the time spent in its own wait. It lowers t
 
 History separates manual caps and Auto decisions. Measurements saved by earlier versions remain available. The app keeps up to 64 games, 12 sessions per game and 64 points per curve in `%LOCALAPPDATA%\FrameAtTime\history.json` with a 512 KiB size limit. Live data stays in memory without writing per-session CSV files.
 
+## Low latency
+
+In **Menú y ajustes**, turn on **Baja latencia** for fixed or automatic limits. This single switch enables all four options by default. **Avanzado…** then lets you customize the wait before the next frame, adaptive waiting, experimental compensation and the final assembly spin. Turning the switch off disables all four and keeps your selection for the rest of the app session.
+
+The benefit depends on when the game reads input. The DLL leaves the game's simulation rate unchanged and sends no input events. See the [test notes in Spanish](docs/latencia.md).
+
 ## Build and test
 
 Use Windows x64, .NET 8 SDK, Visual Studio 2022 with x64 C++ tools and the Windows SDK. Graphics tests require a GPU and an interactive desktop.
 
 ```powershell
 .\build.cmd
+.\out\tests\Tests.exe input
+.\out\tests\Tests.exe input12
 .\out\tests\Tests.exe output
 .\out\tests\Tests.exe output12
 .\out\tests\Tests.exe inject
@@ -72,6 +80,8 @@ Use Windows x64, .NET 8 SDK, Visual Studio 2022 with x64 C++ tools and the Windo
 
 For a manual test, launch `.\out\FrameAtTime.exe`, turn on **Auto global** and launch `.\out\FrameAtTime.Probe.exe --source12 120` in a separate terminal. Keep the test scene in the foreground until the indicator turns green. Enter 0 in the test terminal to exit the scene.
 
+For an interactive test use `.\out\FrameAtTime.Probe.exe --mouse12 240` and apply **Fijo → 30 FPS**. Focus the test window and compare **Baja latencia** on and off. The bar tracks the mouse and changes color on each detected left click. Only this probe polls the mouse at 240 Hz inside its focused window. Use `--mouse` for Direct3D 11. Automated `input` and `input12` tests use synthetic short presses and measure time from press detection to Present.
+
 ## Engine integration
 
 Include [PacerClient.hpp](Native/PacerClient.hpp) and [FramePacer.hpp](Native/FramePacer.hpp). Place the compiled DLL next to your engine executable. Keep one client per window on its presentation thread. The host must explicitly opt in for an offline session. An unknown or protected session causes `connect` to return false.
@@ -84,11 +94,14 @@ client.connect(hwnd, frame_at_time::Session::OfflineOptIn);
 while (running) {
     render();
     client.beforePresent();
-    swapChain->Present(0, flags);
+    const HRESULT result = swapChain->Present(0, flags);
+    client.afterPresent(result);
 }
 ```
 
 The desktop controller sends the requested rate over a per-window shared memory channel. If the controller stops renewing the command, the DLL releases the limit after two seconds. See [Probe.cpp](Native/Probe.cpp) for a complete example.
+
+For independent input processing, [InputSampler.hpp](Native/InputSampler.hpp) provides `sampleInput240(Session::OfflineOptIn, poll)` for C++20. Keep the returned `std::jthread` alive while playing. The host supplies a short, thread-safe callback, handles focus and synchronizes state. The demo retains button presses between frames and uses the latest position at each update. Device report rates and simulation ticks remain independent.
 
 ## Automated builds and releases
 
