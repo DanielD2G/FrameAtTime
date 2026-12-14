@@ -10,14 +10,41 @@ if (args is ["session",var csvPath,var rateText,var startText,var endText])
 if (args is ["ui"]) return UiTest.Run();
 if (args is ["ui-shared"]) return UiTest.Run(shared:true);
 if (args is ["output"]) return UiTest.Run(output:true);
-if (args is ["auto-capture"]) return UiTest.Run(auto:true,captureOnly:true);
+if (args is ["output12"]) return UiTest.Run(output:true,dx12:true);
 if (args is ["auto"]) return UiTest.Run(auto:true);
+if (args is ["inject"]) return InjectTest.Run(dx12:false);
+if (args is ["inject12"]) return InjectTest.Run(dx12:true);
+if (args is ["game",var gamePid,var phaseSeconds]) return InjectTest.Game(int.Parse(gamePid),int.Parse(phaseSeconds));
 if (args is ["panel",var seconds,var fps])
     return UiTest.Panel(int.Parse(seconds),int.Parse(fps));
 if (args is ["panel",var duration,var startRate,var changeAt,var endRate])
     return UiTest.Panel(int.Parse(duration),int.Parse(startRate),int.Parse(changeAt),int.Parse(endRate));
 if (args is ["replay",var input]) return UiTest.Run(replay:input);
 if (args is ["overlay",var selected]) return UiTest.Run(int.Parse(selected));
+if (args is ["measure",var processId] && int.TryParse(processId,out int gameId))
+{
+    try
+    {
+        using var trace=new LiveTrace(gameId,true);
+        var parser=new PresentCsv(gameId);
+        var samples=new CaptureSamples();
+        var intervals=new List<double>();
+        void Read(string line)
+        {
+            if(parser.ReadFrame(line) is not { } frame) return;
+            intervals.Add(frame.Presented);
+            samples.Add(frame);
+        }
+        while(!trace.Done) {trace.Read(Read); await Task.Delay(80);}
+        trace.Read(Read);
+        if(intervals.Count==0) {Console.WriteLine("No Present events.");return 1;}
+        Console.WriteLine($"Process {gameId}, {intervals.Count} intervals, {1000/intervals.Average():F3} FPS, p99 {intervals.Order().ElementAt((int)Math.Ceiling(intervals.Count*.99)-1):F3} ms");
+        var result=samples.Result(0);
+        Console.WriteLine($"Display {result.DisplayedFps:F3} FPS, {result.Drops} dropped");
+        return 0;
+    }
+    catch(Exception ex) {Console.Error.WriteLine(ex.Message);return 1;}
+}
 if (args is ["capture"])
 {
     var probe = System.IO.Path.Combine(AppContext.BaseDirectory,"FrameAtTime.Probe.exe");
@@ -26,8 +53,14 @@ if (args is ["capture"])
     var drain = run.StandardOutput.ReadToEndAsync();
     try
     {
-        var (stats,csv) = await Capture.Record(run.Id,probe,60);
-        Console.WriteLine($"{stats} saved to {csv}");
+        using var trace=new LiveTrace(run.Id,true);
+        var samples=new CaptureSamples();
+        var parser=new PresentCsv(run.Id);
+        void Read(string line) { if(parser.ReadFrame(line) is { } frame) samples.Add(frame); }
+        while(!trace.Done) {trace.Read(Read); await Task.Delay(80);}
+        trace.Read(Read);
+        var stats=samples.Result(60);
+        Console.WriteLine(stats);
         return stats.Presents > 1200 && stats.PresentedFps is > 58 and < 62 ? 0 : 1;
     }
     finally { await run.WaitForExitAsync(); await drain; }
@@ -58,46 +91,6 @@ if (args.Length == 0)
         pad.Read(0,256,40,true)!=PadAction.Less || pad.Read(0,256,260,true)!=PadAction.None ||
         pad.Read(0,256,450,true)!=PadAction.Less || pad.Read(0,4096,500,true)!=PadAction.Apply ||
         pad.Read(0,8192,600,true)!=PadAction.Cancel) throw new Exception("Controller gesture");
-    var gameFps=new GameTelemetry();
-    for(int i=0;i<39;++i) if(gameFps.Add(12.5)!=null) throw new Exception("Premature FPS estimate");
-    if(gameFps.Add(12.5)!=800 || gameFps.Current!=80 || gameFps.Add(double.NaN)!=null || gameFps.Current!=null)
-        throw new Exception("Game rate measurement");
-    var paced=new OutputStats();
-    for(int i=0;i<40;i++) paced.Read($"80,1,12.5,{(i+1)*125000},0,0,0,0,0,0,0,300,10000000,2,0,23,1,80");
-    if(paced.CaptureRate!=80 || paced.AutoInput!=80 || paced.SubmittedFps!=80 || paced.Gaps!=39)
-        throw new Exception("Missing display telemetry");
-    Console.WriteLine("Gamepad and independent FPS measurements passed.");
-    var output = new OutputStats();
-    var inputs = new OutputStats();
-    inputs.Read("120,0.01,8.33,123,0,1,1,1,1,100,1,300,10000000,2,0,23,1,-1");
-    if(inputs.Captured!=1 || inputs.AutoInput!=null) throw new Exception("Fixed output telemetry");
-    inputs.Read("120,0.02,8.33,83123,0,1,2,2,2,83100,1,83300,10000000,3,0,23,2,59.955");
-    if(inputs.AutoInput!=59.955 || inputs.Captured!=2 || inputs.Samples!=2 ||
-        inputs.Read("120,0.03,8.33,166123,0,1,3,3,3,166100,1,166300,10000000,4,0,23,1,NaN")!=null ||
-        inputs.Read("120,0.03,8.33,166123,0,1,3,3,3,166100,1,166300,10000000,4,0,23,9,80")!=null)
-        throw new Exception("Auto FPS telemetry");
-    if(inputs.Read("120,0.03,8.33,166123,0,1,3,3,3,166100,1,166300,10000000,4,0,23,0,3,60")==null ||
-        inputs.Captured!=3 || inputs.AutoInput!=60) throw new Exception("Legacy output telemetry");
-    if (output.Read("60,0,16.62,123,0,2,101,302,302,1000") != null ||
-        output.Read("60,0,16.65,166790,0,2,102,304,304,167667") is not { Fault:false, Shown:>0 } ||
-        output.Read("60,0,16.64,166790,1,2,103,306,306,334333") is not { Fault:true } ||
-        output.Read("60,0,16.65,789,0,2,104,309,309,584333") is not { Fault:true } ||
-        output.Read("60,0,16.65,800,0,2,106,313,313,917667") is not { Shown:null, Fault:true } ||
-        output.Read("60,0,16.65,900,0,2,107,315,316,1094333") is not { Shown:null, Fault:true } ||
-        output.Reused != 1 || output.Misses != 1 || output.Gaps != 2 ||
-        output.Read("30,0,33.3,999,0,4,108,319,319,1327666") != null || output.Gaps != 0)
-        throw new Exception("DXGI refresh verification failed");
-    var absolute = new OutputStats();
-    if (absolute.Read("60,0.10,16.6,100000,0,2,23,30,30,183333,2,183800,10000000,24,100000,110") != null ||
-        absolute.Read("60,0.12,16.7,266666,0,2,24,32,32,350000,2,350100,10000000,25,266666,80")
-            is not { Fault:false, Shown:>0 } ||
-        absolute.Read("60,0.14,16.6,350001,0,2,25,34,34,516667,2,516800,10000000,26,433333,150")
-            is not { Fault:true, Shown:>0 } || absolute.UnevenSource != 1 || absolute.SpreadUs != 0 ||
-        absolute.Read("60,.16,16.7,516668,0,2,26,36,36,683337,2,683500,10000000,27,516668,90") == null ||
-        absolute.SpreadUs != 3e6/System.Diagnostics.Stopwatch.Frequency ||
-        absolute.Read("30,.18,16.6,683335,0,4,27,38,38,850004,2,850300,10000000,28,683335,90") != null ||
-        absolute.SpreadUs != null)
-        throw new Exception("QPC trace parser did not preserve a source timing fault");
     var stability = new Stability();
     void Feed(int fps,int count,double value) { for (int i=0;i<count;i++) stability.Observe(fps,value); }
     Feed(0,200,16.667);

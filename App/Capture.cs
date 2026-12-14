@@ -1,8 +1,6 @@
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
-using System.Threading.Tasks;
 
 namespace FrameAtTime;
 
@@ -13,17 +11,30 @@ internal record CaptureResult(int Presents, int Drops, double PresentedFps, doub
     public static CaptureResult Analyze(IEnumerable<string> lines,int pid,int target)
     {
         var parser = new PresentCsv(pid);
-        int presents = 0, drops = 0;
-        double total = 0;
-        var shown = new List<double>();
-        foreach (string line in lines)
-        {
-            if (parser.ReadFrame(line) is not { } sample) continue;
-            presents++;
-            total += sample.Presented;
-            if (sample.Dropped == true) drops++;
-            if (sample.Displayed.HasValue) shown.Add(sample.Displayed.Value);
-        }
+        var samples = new CaptureSamples();
+        foreach (var line in lines)
+            if(parser.ReadFrame(line) is { } sample) samples.Add(sample);
+        return samples.Result(target);
+    }
+}
+
+// Only timed benchmarks collect per-frame data, and only in memory.
+internal sealed class CaptureSamples
+{
+    readonly List<double> shown=new();
+    int presents,drops;
+    double total;
+
+    public void Add((double Presented,double? Displayed,bool? Dropped) sample)
+    {
+        presents++;
+        total += sample.Presented;
+        if(sample.Dropped==true) drops++;
+        if(sample.Displayed.HasValue) shown.Add(sample.Displayed.Value);
+    }
+
+    public CaptureResult Result(int target)
+    {
         if (shown.Count < 2) throw new IOException("No display intervals recorded. Check the selected process and its presentation mode.");
         double? p99 = target > 0 ? shown.Select(ms => Math.Abs(ms - 1000d/target))
             .Order().ElementAt((int)Math.Ceiling(.99*shown.Count)-1) : null;
@@ -41,29 +52,5 @@ internal static class Capture
         if (Convert.ToHexString(SHA256.HashData(file)) == Digest) return file;
         file.Dispose();
         throw new IOException("Unexpected PresentMon binary.");
-    }
-    public static async Task<(CaptureResult result,string path)> Record(int pid,string exe,int target)
-    {
-        if (!string.Equals(ExecutablePath.ForPid(pid),exe,StringComparison.OrdinalIgnoreCase))
-            throw new IOException("The selected game has closed. Choose a running game.");
-        if (!File.Exists(Intel)) throw new FileNotFoundException("The optional Intel PresentMon executable is missing. See README.");
-        using var binary = File.OpenRead(Intel);
-        if (Convert.ToHexString(SHA256.HashData(binary)) != Digest) throw new IOException("Unexpected PresentMon binary.");
-        var folder = Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(
-            Environment.SpecialFolder.LocalApplicationData),"FrameAtTime","Captures")).FullName;
-        string name = $"capture-{Guid.NewGuid():N}";
-        string path = Path.Combine(folder,name+".csv");
-        var info = new ProcessStartInfo(Intel) {
-            UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden,
-            WorkingDirectory = folder
-        };
-        foreach (var arg in new[] { "--process_id", pid.ToString(), "--v1_metrics", "--delay", "5",
-            "--timed", "30", "--terminate_after_timed", "--no_console_stats", "--session_name", name, "--output_file", path })
-            info.ArgumentList.Add(arg);
-        using var capture = Process.Start(info) ?? throw new IOException("Could not start PresentMon.");
-        await capture.WaitForExitAsync();
-        if (capture.ExitCode != 0 || !File.Exists(path))
-            throw new IOException($"PresentMon stopped (exit {capture.ExitCode}). No results available.");
-        return (await Task.Run(() => CaptureResult.Analyze(File.ReadLines(path),pid,target)),path);
     }
 }

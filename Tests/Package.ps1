@@ -13,7 +13,7 @@ if ($actual -cne $Version) { throw "Expected version $Version, built $actual" }
 $files = [ordered]@{}
 foreach ($name in @(
     'FrameAtTime.exe', 'FrameAtTime.dll', 'FrameAtTime.Advice.dll', 'Velopack.dll', 'FrameAtTime.runtimeconfig.json',
-    'FrameAtTime.deps.json', 'FrameAtTime.Probe.exe', 'FrameAtTime.Output.exe',
+    'FrameAtTime.deps.json', 'FrameAtTime.Probe.exe', 'FrameAtTime.Pacer.dll',
     'PresentMon-2.3.0-x64.exe'
 )) {
     $files[$name] = Join-Path $out $name

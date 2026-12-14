@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -27,9 +26,8 @@ public partial class MainWindow
     int lastPid;
     long retryAt;
     bool quickHidden,previewing;
-    Process? meterChild;
-    ConcurrentQueue<double> arrivals=new();
-    internal bool Watching => meterChild!=null;
+    PresentStream? preview;
+    internal bool Watching => preview!=null;
     bool PreviewAvailable => Idle || mode==Mode.Profile && panel==null && trace==null && !recording;
     bool CanControl(int pid) => PreviewAvailable ||
         (processId==pid && (mode==Mode.Output || mode==Mode.Tracking && !recording));
@@ -116,15 +114,7 @@ public partial class MainWindow
         }
         try
         {
-            var queue=arrivals=new();
-            var launch=new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,"FrameAtTime.Output.exe"),$"{window} {pid} 0 meter") {
-                UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true
-            };
-            meterChild=Process.Start(launch) ?? throw new IOException("Meter unavailable");
-            meterChild.OutputDataReceived+=(_,e)=>{
-                if(long.TryParse(e.Data,out long ticks) && ticks>0 && queue.Count<2048) queue.Enqueue(ticks/10000d);
-            };
-            meterChild.BeginOutputReadLine();
+            preview=new PresentStream(pid,window);
             // A pinned app follows the same registered window as the HUD.
             // History stays separate from the live samples.
             if(Idle)
@@ -135,12 +125,12 @@ public partial class MainWindow
                 FollowDisplay(window);
                 Plot.Target=0;
                 Plot.Reset("Esperando cuadros del juego…");
-                Stats.Text="Midiendo la ventana…";
-                Stats.ToolTip="FPS de captura de Windows";
+                Stats.Text="Midiendo cuadros del juego…";
+                Stats.ToolTip="FPS de presentación del juego";
                 previewing=true;
             }
             Hud.Reset(Path.GetFileNameWithoutExtension(path),0,false);
-            Hud.Clear("Esperando cuadros de la ventana");
+            Hud.Clear("Esperando cuadros del juego");
             if(mode==Mode.Profile && string.Equals(exe,path,StringComparison.OrdinalIgnoreCase))
             {
                 Hud.LimitLabel.Text=Plot.Target>0?$"Perfil {Plot.Target} FPS":"Sin límite de la app";
@@ -153,8 +143,8 @@ public partial class MainWindow
         catch(Exception ex) when(ex is Win32Exception or IOException or InvalidOperationException)
         {
             StopMeter();
-            muted=window;
-            Notice.Text=ex.Message;
+            retryAt=Environment.TickCount64+2000;
+            Notice.Text=ex is FileNotFoundException?"Juego sin integración · podés medir con PresentMon.":ex.Message;
         }
     }
 
@@ -171,14 +161,9 @@ public partial class MainWindow
 
     void MeterTick()
     {
-        if(meterChild==null) return;
-        if(GetForegroundWindow()!=lastWindow || meterChild.HasExited)
+        if(preview==null) return;
+        if(GetForegroundWindow()!=lastWindow || !preview.Connected)
         {
-            if(GetForegroundWindow()==lastWindow && meterChild.HasExited && meterChild.ExitCode!=0)
-            {
-                muted=lastWindow;
-                Notice.Text="Captura no disponible. Probá Medir FPS.";
-            }
             StopMeter();
             return;
         }
@@ -187,36 +172,37 @@ public partial class MainWindow
             Meter.Visibility=Visibility.Visible;
             Home.Visibility=Visibility.Collapsed;
         }
-        while(arrivals.TryDequeue(out double interval))
+        preview.Read((_,interval)=>
         {
             lastSample=Environment.TickCount64;
             Hud.Add(new Sample(0,interval));
             if(previewing) Plot.Add(interval);
-        }
+        });
         if(Environment.TickCount64-lastSample>3000 && Hud.Plot.Mean!=null)
         {
             Hud.Clear("Esperando cuadros del juego");
             if(previewing)
             {
-                Plot.Reset("Probá el modo ventana o sin bordes.");
+                Plot.Reset("Esperando cuadros del juego…");
                 Stats.Text="Sin muestras recientes";
             }
         }
         if(previewing && IsVisible && Plot.Mean is double ms)
         {
-            Stats.Text=$"{1000/ms:0.#} FPS    ·    {ms:0.00} ms    ·    Captura";
+            Stats.Text=$"{1000/ms:0.#} FPS    ·    {ms:0.00} ms    ·    Juego";
             Plot.InvalidateVisual();
         }
         Hud.UpdateStats();
-        if(Hud.Plot.Mean!=null) Hud.DataSource.Text="Captura · Windows";
-        else if(Environment.TickCount64-lastSample>3000) Hud.DataSource.Text="Sin captura · probá modo ventana";
+        if(Hud.Plot.Mean!=null) Hud.DataSource.Text="Juego · Present";
+        else if(Environment.TickCount64-lastSample>3000) Hud.DataSource.Text="Sin cuadros recientes";
         Hud.Detail.Text=limitKey?"Ctrl + Alt + L   Limitar     ·     L3 + R3 + X   Ajustes":"L3 + R3 + X   Ajustes";
     }
 
     void StopMeter()
     {
-        if(meterChild is not { } p) return;
-        meterChild=null;
+        if(preview==null) return;
+        preview.Dispose();
+        preview=null;
         if(previewing)
         {
             previewing=false;
@@ -225,13 +211,6 @@ public partial class MainWindow
         }
         Hud.Hide();
         if(PreviewAvailable) timer.Stop();
-        try
-        {
-            p.StandardInput.Close();
-            if(!p.WaitForExit(500)) p.Kill();
-        }
-        catch(Exception ex) when(ex is IOException or Win32Exception or InvalidOperationException) { }
-        finally { p.Dispose(); }
     }
 
     internal void LimitShortcut()

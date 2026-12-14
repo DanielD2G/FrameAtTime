@@ -11,7 +11,6 @@ public partial class MainWindow
 {
     readonly GameHistory? library;
     RunSummary? summary;
-    bool saveCsv;
     long checkpoint;
     internal bool Idle => mode==Mode.Idle && child==null && trace==null;
     bool HistoryAvailable => mode is Mode.Output or Mode.Tracking or Mode.Waiting;
@@ -67,10 +66,9 @@ public partial class MainWindow
     {
         Item(menu,"Medir FPS sin limitar",MeasureGame,"Pulse","PresentMon");
         Item(menu,"Límite de FPS en NVIDIA…",()=>SelectProfile(game.Path,Running(game.Path).FirstOrDefault()),"Sliders");
-        Item(menu,"Importar historial CSV…",ImportHistory,"FileIcon");
         Item(menu,"Quitar juego…",()=>{
-            if(!Prompt.Confirm(this,"Quitar juego",$"¿Quitar {game.Name} y su historial? Se conservan los perfiles y archivos CSV.","Quitar")) return;
-            try { library?.Save(game.Path,forget:true); presets.Remove(game.Path); ShowHome(); }
+            if(!Prompt.Confirm(this,"Quitar juego",$"¿Quitar {game.Name} y su historial? Se conservan los perfiles.","Quitar")) return;
+            try { library?.Save(game.Path,forget:true); presets.Remove(game.Path); autoCaps.Remove(game.Path); ShowHome(); }
             catch(Exception ex){ Error(ex); }
         },"Trash");
         menu.Items.Add(new Separator());

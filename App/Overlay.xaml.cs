@@ -43,6 +43,7 @@ public partial class Overlay : Window
     internal void Reset(string name,int target,bool game)
     {
         external = game;
+        Rate.Foreground=Brushes.White;
         frames = drops = 0;
         peakError = 0;
         SourceLabel.Text = name;
@@ -101,7 +102,8 @@ public partial class Overlay : Window
     }
     internal void RenderStats()
     {
-        SourceLabel.Foreground = Plot.Stable ? (Brush)FindResource("ActiveSignal") : Brushes.Silver;
+        Rate.Foreground = Plot.Limiting ? (Brush)FindResource("ActiveSignal") : Brushes.White;
+        SourceLabel.Foreground = Plot.Highlighted ? (Brush)FindResource("ActiveSignal") : Brushes.Silver;
         bool fallback=external && (window.Count==0 || Plot.Submissions);
         var intervals=fallback?submitted:window;
         if(intervals.Count==0) return;
@@ -116,22 +118,6 @@ public partial class Overlay : Window
         Detail.Text = FormattableString.Invariant($"p99 {p99:0.00} ms   ·   {tail}") + (Plot.Target > 0 ? $"   ·   objetivo {Plot.Target}" : "");
         Plot.InvalidateVisual();
     }
-    internal void OutputReading(double? game,double? capture,bool auto,int target)
-    {
-        if(!IsVisible) return;
-        var output=Rate.Text;
-        var source=window.Count==0 || Plot.Submissions ? "Envíos" : "Pantalla";
-        if((game??capture) is double input && input>0)
-        {
-            Rate.Text=$"{input:0.0} FPS";
-            Timing.Text=$"{1000/input:0.00} ms";
-            SourceLabel.Text=game.HasValue?"Juego · PresentMon":"Captura · Windows";
-            DataSource.Text=$"{source}   {output}";
-        }
-        else SourceLabel.Text=source;
-        LimitLabel.Text=(auto?"Auto":"Fijo")+$"   {target} FPS";
-    }
-
     internal void UpdatePanel(PanelTrace trace)
     {
         UpdateStats();

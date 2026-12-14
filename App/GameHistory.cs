@@ -8,10 +8,11 @@ using System.Text.Json.Serialization;
 namespace FrameAtTime;
 
 internal record GameRun(Guid Id, DateTimeOffset Started, string Mode, double Hertz, int Seconds,
-    int Frames, double Fps, double P99, int[] Trend, int[] Decisions, int Estimate, int Events, bool Submitted=false)
+    int Frames, double Fps, double P99, int[] Trend, int[] Decisions, int Estimate, int Events, bool Submitted=false, bool InGame=false, int FixedLimit=0)
 {
-    [JsonIgnore] public int Target => Decisions.LastOrDefault(Estimate);
-    [JsonIgnore] public string Verdict => Decisions.Length > 0 ? "Auto applied" : Estimate > 0 ? "Auto estimate" : "Insufficient data";
+    [JsonIgnore] public int Target => Mode=="Auto" ? Decisions.LastOrDefault() :
+        Mode=="Measured" && !Submitted ? Estimate : 0;
+    [JsonIgnore] public string Verdict => Decisions.Length > 0 ? "Auto applied" : Target > 0 ? "Auto estimate" : "Insufficient data";
     [JsonIgnore] public string Duration => TimeSpan.FromSeconds(Seconds).ToString(Seconds>=3600 ? @"h\:mm\:ss" : @"m\:ss");
 }
 
@@ -23,7 +24,7 @@ internal sealed class RunSummary(string path, string mode, double hertz, DateTim
     static extern int Recommend(uint milliHz, double[] rates, int count);
     // Keep a separate, bounded aggregate when DXGI/ETW cannot report display times.
     readonly RunSummary? submitted=live?new RunSummary(path,mode,hertz,start):null;
-    int attempts;
+    int attempts, fixedLimit;
     readonly Guid id = Guid.NewGuid();
     readonly DateTimeOffset started = start ?? DateTimeOffset.Now;
     readonly int[] histogram = new int[4001]; // quarter milliseconds, final bucket is one second or more
@@ -39,6 +40,7 @@ internal sealed class RunSummary(string path, string mode, double hertz, DateTim
     {
         if (!double.IsFinite(sample.Ms) || sample.Ms <= 0) return;
         ++attempts;
+        if(mode=="Paced") fixedLimit=sample.Fps;
         submitted?.Add(sample with {Shown=sample.Ms},captured,applied);
         if (applied > 0 && decisions.LastOrDefault() != applied) {
             decisions.Add(applied);
@@ -48,7 +50,9 @@ internal sealed class RunSummary(string path, string mode, double hertz, DateTim
         inputMs += sample.Ms;
         sourceMs += sample.Ms;
         sourceFrames += captured;
-        if (sample.Shown is double ms && double.IsFinite(ms) && ms > 0) {
+        // Plugin timestamps are game presentations, not physical display times.
+        double? interval=mode is "Auto" or "Paced" ? sample.Ms : sample.Shown;
+        if (interval is double ms && double.IsFinite(ms) && ms > 0) {
             ++frames;
             displayMs += ms;
             histogram[(int)Math.Clamp(Math.Round(ms*4),1,4000)]++;
@@ -77,7 +81,7 @@ internal sealed class RunSummary(string path, string mode, double hertz, DateTim
         int remaining = (int)Math.Ceiling(frames*.99), p=0;
         while (p<histogram.Length-1 && (remaining-=histogram[p])>0) ++p;
         int estimate=0;
-        if (decisions.Count==0 && rates.Count>=2 && hertz>0)
+        if (mode=="Measured" && decisions.Count==0 && rates.Count>=2 && hertz>0)
         {
             try { estimate = Recommend((uint)Math.Round(hertz*1000),rates.ToArray(),rates.Count); }
             catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException) { }
@@ -85,7 +89,7 @@ internal sealed class RunSummary(string path, string mode, double hertz, DateTim
         var graph = new List<int>(trend);
         if (bucketMs>0) graph.Add((int)Math.Round(1000*bucketFrames/bucketMs));
         return new(id,started,mode,Math.Round(hertz,3),(int)Math.Round(inputMs/1000),frames,
-            Math.Round(1000*frames/displayMs,2),p/4d,graph.ToArray(),decisions.ToArray(),estimate,events);
+            Math.Round(1000*frames/displayMs,2),p/4d,graph.ToArray(),decisions.ToArray(),estimate,events,InGame:mode is "Auto" or "Paced",FixedLimit:fixedLimit);
     }
 
     public static GameRun Import(string exe,string csv,double hz)
@@ -132,6 +136,11 @@ internal sealed class GameHistory(string file)
         if(games==null || games.Any(g=>g==null || string.IsNullOrEmpty(g.Path) || string.IsNullOrEmpty(g.Name) ||
             g.Runs==null || g.Runs.Any(r=>r==null || r.Trend==null || r.Decisions==null || r.Mode==null)))
             throw new IOException("Invalid history.");
+        // Do not present cached guesses made from old capped sessions.
+        foreach(var game in games)
+            for(int i=0;i<game.Runs.Count;i++)
+                if(game.Runs[i] is { Estimate: >0 } r && (r.Mode!="Measured" || r.Submitted))
+                    game.Runs[i]=r with {Estimate=0};
         return games;
     }
 
