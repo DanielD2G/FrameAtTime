@@ -13,14 +13,14 @@ if ($actual -cne $Version) { throw "Expected version $Version, built $actual" }
 $files = [ordered]@{}
 foreach ($name in @(
     'FrameAtTime.exe', 'FrameAtTime.dll', 'FrameAtTime.Advice.dll', 'Velopack.dll', 'FrameAtTime.runtimeconfig.json',
-    'FrameAtTime.deps.json', 'FrameAtTime.Pacer.dll'
+    'FrameAtTime.deps.json', 'FrameAtTime.Pacer.dll', 'PresentMon-2.3.0-x64.exe'
 )) {
     $files[$name] = Join-Path $out $name
 }
-foreach ($name in @('LICENSE','README.md','README.es.md','INYECTOR.md','docs/Velopack-LICENSE.txt')) {
+foreach ($name in @('LICENSE','README.md','README.es.md','INYECTOR.md','docs/Velopack-LICENSE.txt','docs/PresentMon-LICENSE.txt')) {
     $files[$name] = Join-Path $root $name
 }
-foreach ($name in @('FrameAtTime.svg','session.png','output30.png','auto-low.png','auto-high.png')) {
+foreach ($name in @('FrameAtTime.svg','session.png','output30.png','auto-low.png','auto-high.png','auto.md','latencia.md')) {
     $files["docs/$name"] = Join-Path "$root\docs" $name
 }
 foreach ($file in $files.Values) {

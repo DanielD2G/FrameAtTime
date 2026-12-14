@@ -40,11 +40,12 @@ public partial class MainWindow
         SetPacing(rate,adaptive);
         if(!adaptive) globalSession=false;
         lastSample=Environment.TickCount64;
-        limitCeiling=fps=rate;
+        limitCeiling=rate;
+        fps=ActiveLimit;
         Target.Text=rate.ToString();
         automatic=adaptive;
-        Plot.MarkChange(rate);
-        Hud.ChangeRate(rate);
+        Plot.MarkChange(fps);
+        Hud.ChangeRate(fps);
         RememberLimit(rate,adaptive);
         Status.Text=outputName;
         RefreshControls();
@@ -128,7 +129,7 @@ public partial class MainWindow
     void ShowAuto()
     {
         StateLabel.Text=$"Auto · {fps} FPS";
-        StateLabel.ToolTip=$"Máximo {limitCeiling} FPS. Auto usa el tiempo de los cuadros lentos que se repiten (p95).\n"+
+        StateLabel.ToolTip=$"Máximo {ActiveLimit} FPS. Auto usa el tiempo de los cuadros lentos que se repiten (p95).\n"+
             "Baja con la carga y vuelve a subir cuando el juego mantiene el ritmo.";
     }
 }

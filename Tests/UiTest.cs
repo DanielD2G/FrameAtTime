@@ -128,7 +128,7 @@ static class UiTest
     static extern bool SetForegroundWindow(nint hwnd);
     [DllImport("user32.dll")]
     static extern nint GetForegroundWindow();
-    public static int Run(bool output=false,bool auto=false,bool home=false,bool games=false,bool simulateFocus=false, bool shared=false,bool dx12=false,bool global=false)
+    public static int Run(bool output=false,bool auto=false,bool home=false,bool games=false,bool simulateFocus=false, bool shared=false,bool dx12=false,bool global=false,bool compare=false)
     {
         int result = 1;
         var thread = new Thread(() =>
@@ -139,7 +139,7 @@ static class UiTest
             string settings=Path.Combine(AppContext.BaseDirectory,$"settings-{Guid.NewGuid():N}");
             var history=global ? new GameHistory(Path.Combine(settings,"history.json")) :
                 home ? new GameHistory(GameHistory.DefaultPath) :
-                auto || games || output ? new GameHistory(Path.Combine(AppContext.BaseDirectory,$"test-{Guid.NewGuid():N}.json")) : null;
+                auto || games || output || compare ? new GameHistory(Path.Combine(AppContext.BaseDirectory,$"test-{Guid.NewGuid():N}.json")) : null;
             string testGame=Path.Combine(AppContext.BaseDirectory,"FrameAtTime.Probe.exe");
             if(games) history!.Save(testGame);
             nint activeWindow=0;
@@ -170,6 +170,41 @@ static class UiTest
                     ContextMenu? opened=null;
                     EventManager.RegisterClassHandler(typeof(ContextMenu),ContextMenu.OpenedEvent,
                         new RoutedEventHandler((sender,_)=>opened=(ContextMenu)sender));
+                    if(compare)
+                    {
+                        using var run=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(testGame,"--queue12 0 90") {
+                            UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true })!;
+                        var drain=run.StandardOutput.BaseStream.CopyToAsync(Stream.Null);
+                        try {
+                            await Task.Delay(900);
+                            win.StartOutput(testGame,run.Id,60);
+                            await Task.Delay(1600);
+                            Assert(win.Plot.Limiting && win.Stats.ToolTip?.ToString()?.Contains("p99")==true);
+                            bool visible=win.Hud.IsVisible;
+                            Click(win.MeterOptions);
+                            await Task.Delay(150);
+                            var item=opened!.Items.OfType<MenuItem>().Single(i=>i.Header.ToString()!.StartsWith("Comparar HUD"));
+                            opened.IsOpen=false;
+                            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                            bool switched=false;
+                            for(int i=0;i<300 && win.LastComparison==null;i++) {
+                                await Task.Delay(200);
+                                if(win.Hud.IsVisible!=visible) switched=true;
+                                if(i%25==0) Console.WriteLine(win.Notice.Text);
+                                if(!win.Notice.Text.StartsWith("Preparando") && !win.Notice.Text.StartsWith("Midiendo")) break;
+                            }
+                            Console.WriteLine(win.LastComparison??win.Notice.Text);
+                            Assert(win.LastComparison!=null && switched && win.Hud.IsVisible==visible && win.Plot.Limiting);
+                            Click(win.ApplyButton);
+                            result=0;
+                        }
+                        finally {
+                            if(!run.HasExited) run.Kill();
+                            await run.WaitForExitAsync();
+                            await drain;
+                        }
+                        return;
+                    }
                     if(global)
                     {
                         await GlobalAutoTest.Run(win,history!,settings,w=>activeWindow=w,Click,name=>Capture(name));
@@ -570,7 +605,7 @@ static class UiTest
                         await Task.Delay(120);
                     }
                     Assert(win.Home.IsVisible && win.Idle);
-                    await CheckMenu("empty-menu","Baja latencia","Cómo funciona");
+                    await CheckMenu("empty-menu","Baja latencia","Ritmo de presentación","Cómo funciona");
                     async Task PickSetting(string name)
                     {
                         Click(win.MeterOptions);
@@ -581,7 +616,7 @@ static class UiTest
                         await Task.Delay(120);
                     }
                     await PickSetting("Baja latencia");
-                    await CheckMenu("latency-enabled","Baja latencia","Avanzado…","Cómo funciona");
+                    await CheckMenu("latency-enabled","Baja latencia","Avanzado…","Ritmo de presentación","Cómo funciona");
                     await PickSetting("Avanzado…");
                     var features=opened!.Items.OfType<MenuItem>().Where(i=>i.IsCheckable).ToArray();
                     Assert(features.Length==4 && features.All(i=>i.IsChecked));
@@ -595,7 +630,7 @@ static class UiTest
                     opened.IsOpen=false;
                     await PickSetting("Baja latencia");
                     win.Home.LoadGames(new(){new SavedGame(testGame,"Probe",new())},0);
-                    await CheckMenu("game-menu","Quitar juego…","Baja latencia","Cómo funciona");
+                    await CheckMenu("game-menu","Quitar juego…","Baja latencia","Ritmo de presentación","Cómo funciona");
                     Assert(win.ApplyButton.IsEnabled && Equals(win.ApplyButton.Content,"Aplicar"));
                     CheckOpaque(win,Capture("game-ready"));
                     Click(win.Pin);
@@ -614,7 +649,16 @@ static class UiTest
                         await Task.Delay(2400);
                         Assert(win.Plot.Mean is double mean && Math.Abs(mean-1000d/start)<1);
                         Assert(win.Hud.IsVisible && win.Hud.Frames>30);
-                        await CheckMenu("live-menu","Mostrar HUD al abrir un juego","Baja latencia","Cómo funciona");
+                        await CheckMenu("live-menu","Mostrar HUD al abrir un juego","Baja latencia","Ritmo de presentación","Comparar HUD y latencia · 30 s","Cómo funciona");
+                        Assert(win.Stats.ToolTip?.ToString()?.Contains("Present p99")==true);
+                        win.Target.Text="25";
+                        await PickSetting("Ritmo de presentación");
+                        var refresh=opened!.Items.OfType<MenuItem>().Single(i=>Equals(i.Header,"Refresco fijo"));
+                        opened.IsOpen=false;
+                        refresh.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                        await Task.Delay(550);
+                        Assert(win.Target.Text=="25" && win.Plot.Limiting && win.Plot.Mean is double aligned && Math.Abs(aligned-1000d/start)<1);
+                        win.Target.Text=start.ToString();
                         if(shared) Assert(!win.HasShortcut && win.Hud.Shortcut.Text=="HUD");
                         else Assert(win.HasShortcut);
                         CheckGlass(win.Hud,"hud",Capture("overlay",win.Hud));

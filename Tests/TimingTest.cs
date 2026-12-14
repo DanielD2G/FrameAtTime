@@ -23,6 +23,15 @@ internal static class TimingTest
         if(pacing.Enabled || pacing.Settings!=0) throw new Exception("Empty selection should turn off latency");
         pacing.Enabled=true;
         if(pacing.Settings!=Pacing.All) throw new Exception("Next activation should restore defaults");
+        var display=new Display("test","test",119.88);
+        var fixedClock=new Pacing { Mode=RefreshMode.Fixed,Enabled=true };
+        var vrr=new Pacing { Mode=RefreshMode.Variable };
+        if(vrr.Limit(120,display)!=117 || vrr.Limit(60,display)!=60 ||
+           fixedClock.Timing(display)!=(119880<<3|Pacing.All) || fixedClock.EffectiveHz(60,display)!=59.94 ||
+           fixedClock.EffectiveHz(70,display)!=70 || vrr.Timing(display)!=0)
+            throw new Exception("Fixed refresh or VRR policy");
+        fixedClock.Enabled=false;
+        if(fixedClock.Timing(display)!=(119880<<3)) throw new Exception("Refresh should survive disabling latency");
         // A running game may have the old, shorter channel open across an upgrade.
         var key=Environment.ProcessId;
         using var old=MemoryMappedFile.CreateNew($@"Local\FrameAtTime_Present1_{key}_1",12304);
@@ -45,7 +54,28 @@ internal static class TimingTest
                 throw new Exception("Legacy timing extension");
         }
         if(timing.ReadInt32(12308)!=0) throw new Exception("Legacy timing stop");
-        Console.WriteLine("Single latency switch, advanced options and legacy stream tests passed.");
+        var compare=new HudComparison(24,true,30);
+        const string header="ProcessID,SwapChainAddress,msBetweenPresents,Dropped,msBetweenDisplayChange,msInPresentAPI,msUntilDisplayed,msSinceInput,QPCTime";
+        compare.Read(header);
+        var csv=new PresentCsv(24);
+        csv.ReadFrame(header);
+        csv.ReadFrame("24,abc,33,0,33,1,4,10,100");
+        if(csv.InputToDisplay!=14 || csv.PresentMs!=1 || csv.Timestamp!=100) throw new Exception("Input timings");
+        csv.ReadFrame("24,abc,33,0,33,1,4,0,200");
+        if(csv.InputToDisplay!=null) throw new Exception("Missing input reported as zero");
+        csv.ReadFrame("24,abc,33,1,0,1,4,10,300");
+        if(csv.UntilDisplay!=null || csv.InputToDisplay!=null) throw new Exception("Dropped frame");
+        int switches=0;
+        for(int i=0;i<900;++i) {
+            long stamp=1+i*Stopwatch.Frequency/30;
+            compare.Read($"24,abc,33,0,33,1,4,0,{stamp}");
+            if(compare.Change(stamp) is bool state && state!=(++switches==2))
+                throw new Exception("Wrong HUD phase");
+        }
+        string report=compare.Summary();
+        if(switches!=2 || !report.Contains("HUD visible") || !report.Contains("HUD oculto") ||
+           !report.Contains("sin datos (0 muestras)")) throw new Exception(report);
+        Console.WriteLine("Latency, refresh profiles, HUD comparison and legacy stream tests passed.");
     }
 
     static PresentStream ConnectProbe(Process p)
@@ -120,5 +150,58 @@ internal static class TimingTest
             if(!p.HasExited) p.Kill();
             p.WaitForExit();
         }
+    }
+
+    internal static int Bench(bool dx12)
+    {
+        foreach(bool queue in new[]{false,true}) {
+            var path=Path.Combine(AppContext.BaseDirectory,"FrameAtTime.Probe.exe");
+            var mode=(queue?"--queue":"--source")+(dx12?"12":"");
+            using var p=Process.Start(new ProcessStartInfo(path,mode+" 0 40") {
+                UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true })!;
+            var output=p.StandardOutput.BaseStream.CopyToAsync(Stream.Null);
+            var errors=p.StandardError.ReadToEndAsync();
+            try {
+                using var stream=ConnectProbe(p);
+                if(!stream.SupportsTiming) throw new Exception("Missing timing extension");
+                var display=Displays.ForWindow(p.MainWindowHandle);
+                foreach(var (name,flags) in new (string,int)[] {
+                    ("base",0), ("adaptive",Pacing.Adaptive), ("asm",Pacing.Assembly),
+                    ("predict",Pacing.Predict), ("all",Pacing.Adaptive|Pacing.Predict|Pacing.Assembly) }) {
+                    var settings=new Pacing { Mode=name=="all"?RefreshMode.Fixed:RefreshMode.Exact };
+                    int target=settings.Limit(60,display);
+                    stream.Set(target,false,settings.Timing(display)|flags);
+                    Thread.Sleep(400);
+                    stream.Read((_,_)=>{});
+                    stream.ReadTimings(_=>{});
+                    var samples=new List<double>();
+                    var costs=new List<PresentCost>();
+                    var cpu=p.TotalProcessorTime;
+                    var watch=Stopwatch.StartNew();
+                    while(watch.ElapsedMilliseconds<3000) {
+                        stream.Renew();
+                        Thread.Sleep(60);
+                        stream.Read((fps,ms)=>{if(fps==target) samples.Add(ms);});
+                        stream.ReadTimings(costs.Add);
+                    }
+                    var used=(p.TotalProcessorTime-cpu).TotalMilliseconds/watch.Elapsed.TotalSeconds;
+                    var expected=settings.EffectiveHz(target,display);
+                    if(samples.Count<130 || Math.Abs(costs.Count-samples.Count)>4 || Math.Abs(1000/samples.Average()-expected)>2)
+                        throw new Exception($"{mode} {name} incomplete samples {samples.Count}/{costs.Count}");
+                    var err=samples.Select(ms=>Math.Abs(ms-1000/expected)).Order().ToArray();
+                    Console.WriteLine(FormattableString.Invariant(
+                        $"{mode} {name} {1000/samples.Average():F3} FPS, error p99 {err[(int)Math.Ceiling(.99*err.Length)-1]:F4} ms, CPU {used:F1} ms/s, guard {costs[^1].GuardUs} us, advances {costs.Count(c=>c.AdvanceUs>0)}"));
+                }
+                if(p.HasExited) throw new Exception("Early exit");
+            } finally {
+                if(!p.HasExited) p.Kill();
+                p.WaitForExit();
+                output.Wait();
+                Console.Write(errors.Result);
+            }
+            if(queue && (!errors.Result.Contains("wait: enabled") || errors.Result.Contains("disabled after")))
+                throw new Exception("DXGI waitable swap chain unavailable or timed out");
+        }
+        return 0;
     }
 }

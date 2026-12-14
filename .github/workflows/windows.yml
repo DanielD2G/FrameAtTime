@@ -39,11 +39,12 @@ jobs:
           "Version=$version" >> $env:GITHUB_ENV
           "version=$version" >> $env:GITHUB_OUTPUT
           "commit=$(git rev-parse HEAD)" >> $env:GITHUB_OUTPUT
-      - name: Install packaging tool
+      - name: Install packaging tool and verify PresentMon
         shell: pwsh
         run: |
           dotnet tool install vpk --tool-path out\tools --version 1.2.161
           if ($LASTEXITCODE) { throw 'Could not install Velopack' }
+          .\Tests\Get-PresentMon.ps1
       - name: Compile native helpers and WPF app and run deterministic tests
         shell: cmd
         run: build.cmd

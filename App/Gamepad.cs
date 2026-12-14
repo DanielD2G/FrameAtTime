@@ -104,6 +104,7 @@ public partial class MainWindow
         if(!PadOpen)
         {
             if(action!=PadAction.Toggle || !CanControl(pid) || !MatchGame(window,pid,out string game)) return;
+            CancelComparison();
             try { padMax=Displays.ForWindow(window).Maximum; }
             catch(Exception ex) { Notice.Text=ex.Message; return; }
             if(padMax<20) return;

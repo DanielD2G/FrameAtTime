@@ -64,6 +64,7 @@ public partial class MainWindow : Window
     }
     internal void ToggleOverlay()
     {
+        CancelComparison();
         if(PadOpen) { DismissPad(); return; }
         if(Watching) { muted=lastWindow; StopMeter(); return; }
         if(Idle) { muted=0; WatchGame(manual:true); return; }
@@ -161,6 +162,8 @@ public partial class MainWindow : Window
         if(Idle && Home.Selected is { } selected) GameOptions(m,selected);
         if(!Idle) Switch(m,"Mostrar HUD al abrir un juego",meterEnabled,()=>SetMeter(!meterEnabled),"Pulse");
         LatencyMenu(m,(Button)sender);
+        Item(m,"Ritmo de presentación",()=>PacingMenu((Button)sender),"Screen");
+        ComparisonMenu(m);
         if(m.Items.Count>0) m.Items.Add(new Separator());
         if (updates != null) Item(m, updates.Label, CheckUpdates,"Download");
         Item(m,"Cómo funciona",()=>Prompt.Info(this,"Cómo funciona",
@@ -232,8 +235,9 @@ public partial class MainWindow : Window
         exe=path;
         ShowMeter();
         BeginHistory(path,auto?"Auto":"Paced",display.Hertz);
-        limitCeiling=fps=rate;
-        Target.Text = fps.ToString();
+        limitCeiling=rate;
+        fps=ActiveLimit;
+        Target.Text = rate.ToString();
         Plot.Target = fps;
         Plot.Reset("Esperando cuadros del juego…");
         Hud.Reset(Path.GetFileNameWithoutExtension(path)+" · Present",fps);
@@ -274,7 +278,7 @@ public partial class MainWindow : Window
         renderer!.Read((rate,interval)=>{
             if(rate==0 || (rate<0)!=automatic) return;
             int actual=Math.Abs(rate);
-            if(!automatic && actual!=limitCeiling || actual>limitCeiling) return;
+            if(!automatic && actual!=ActiveLimit || actual>ActiveLimit) return;
             if(!confirmed)
             {
                 confirmed=Plot.Limiting=Hud.Plot.Limiting=true;
@@ -333,6 +337,7 @@ public partial class MainWindow : Window
 
     void Stop()
     {
+        CancelComparison();
         ResetGlobalCandidate();
         globalSession=false;
         DismissPad();
@@ -356,6 +361,7 @@ public partial class MainWindow : Window
         if(!renderer.Connected) { EndOutput("Sesión detenida · juego desconectado"); return; }
         renderer.Renew();
         UpdateCosts();
+        UpdateComparison();
         if (!DrainOutput())
         {
             if (Environment.TickCount64-lastSample>4000)

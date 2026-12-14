@@ -57,12 +57,25 @@ In **Menú y ajustes**, turn on **Baja latencia** for fixed or automatic limits.
 
 The benefit depends on when the game reads input. The DLL leaves the game's simulation rate unchanged and sends no input events. See the [test notes in Spanish](docs/latencia.md).
 
+## Display refresh and HUD comparison
+
+In **Menú y ajustes → Ritmo de presentación**, **FPS exactos** is the default. Changing the profile affects the active limit immediately and keeps pending FPS edits separate. Hover over the statistics to see p99 Present duration and the current wait margin.
+
+- **Refresco fijo** matches divisors of the current refresh rate within 0.2%, such as 59.94 FPS for a 60 FPS target at 119.88 Hz. It leaves V-Sync unchanged.
+- **VRR** reserves 3 FPS below the rounded display maximum. Enable variable refresh separately.
+
+With **Fijo** active, choose **Comparar HUD y latencia** and keep the same scene for 30 seconds. The HUD changes visibility twice and returns to its original state. Half a second on each side of the transitions is excluded. Open **Última comparación del HUD** for the results. Display intervals, Present call duration and time from Present to display are reported separately. The input estimate sums [PresentMon](https://github.com/GameTechDev/PresentMon/blob/v2.3.0/PresentMon/OutputThread.cpp) v1 `msSinceInput` and `msUntilDisplayed` for displayed frames with input. Physical input device and display delays are outside this estimate.
+
 ## Build and test
 
-Use Windows x64, .NET 8 SDK, Visual Studio 2022 with x64 C++ tools and the Windows SDK. Graphics tests require a GPU and an interactive desktop.
+Use Windows x64, .NET 8 SDK, Visual Studio 2022 with x64 C++ tools and the Windows SDK. The first command downloads and verifies [PresentMon](docs/PresentMon-LICENSE.txt) for optional external measurements. Windows may request permission to collect these. Graphics tests require a GPU and an interactive desktop.
 
 ```powershell
+.\Tests\Get-PresentMon.ps1
 .\build.cmd
+.\out\tests\Tests.exe timing
+.\out\tests\Tests.exe timing12
+.\out\tests\Tests.exe hud-compare
 .\out\tests\Tests.exe input
 .\out\tests\Tests.exe input12
 .\out\tests\Tests.exe output
@@ -78,6 +91,8 @@ Use Windows x64, .NET 8 SDK, Visual Studio 2022 with x64 C++ tools and the Windo
 ```
 
 `output` and `output12` measure the test renderer's Present calls independently of the HUD. They verify 60 → 30 → 40 FPS, p99 absolute timing error and duplicate session rejection. The Direct3D 12 test also checks recovery to 120 FPS after disabling the limiter. `auto` and `auto12` check a 90 → 80 → 90 transition and a manual 30 FPS limit on Direct3D 11 and 12. `games-sim` simulates focus and controller input. `ui-shared` allows the HUD shortcut to be owned by another instance.
+
+`timing` and `timing12` compare timing modes and process CPU time at 60 FPS using both regular and [waitable DXGI swap chains](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_3/nf-dxgi1_3-idxgiswapchain2-getframelatencywaitableobject). Only the probe creates and waits on the one-frame queue before rendering. `hud-compare` checks the PresentMon report using the D3D12 probe.
 
 `auto-global` uses simulated focus, a temporary library and real Direct3D scenes to check game switching, operation in the tray with the HUD off, manual stops and rejection of a simulated anticheat marker.
 

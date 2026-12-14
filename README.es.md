@@ -57,12 +57,32 @@ En **Menú y ajustes**, activá **Baja latencia** con un solo interruptor. Funci
 
 El efecto depende de cuándo lea los controles el juego. La DLL no genera pulsaciones ni cambia la frecuencia de simulación de juegos externos. Ver [pruebas y límites del método](docs/latencia.md).
 
+## Ritmo de presentación y comparación del HUD
+
+En **Menú y ajustes → Ritmo de presentación**, la opción inicial es **FPS exactos**. Al cambiar el perfil se ajusta el límite activo y se conservan los FPS pendientes de aplicar. Pasá el puntero sobre las estadísticas para ver la duración p99 de las llamadas a Present y el margen de espera.
+
+| Opción | Efecto |
+| --- | --- |
+| Refresco fijo | Ajusta los objetivos próximos a un divisor del refresco real, con tolerancia de 0,2 %. Por ejemplo, 60 pasa a 59,94 FPS en 119,88 Hz. No cambia V-Sync. |
+| VRR | Reserva 3 FPS por debajo del máximo redondeado. Requiere que ya tengas activado el refresco variable. No cambia ajustes del controlador. |
+| Espera adaptativa | Ajusta el margen entre 0,25 y 1,5 ms según las demoras al despertar el hilo. |
+| Compensación experimental | Busca demoras periódicas de Present. Adelanta hasta el menor valor entre 0,2 ms y el 1 % del intervalo. Suspende la predicción durante dos segundos de cuadros si falla. |
+| Espera final en ensamblador | Ejecuta solo la espera activa en x64. Conserva el reloj QPC y el resto del algoritmo en C++. |
+
+Con un límite **Fijo** confirmado, elegí **Comparar HUD y latencia**. Mantené una escena comparable durante 30 segundos. La prueba alterna la visibilidad del HUD dos veces y descarta medio segundo a cada lado de cada cambio. Al terminar, abrí **Última comparación del HUD**. Cambiar el límite o cancelar la prueba restaura la visibilidad original. Los datos se procesan en memoria.
+
+El informe separa los intervalos mostrados, el tiempo dentro de Present y la espera desde Present hasta pantalla. Para estimar la latencia de entrada suma `msSinceInput` y `msUntilDisplayed` de [PresentMon](https://github.com/GameTechDev/PresentMon/blob/v2.3.0/PresentMon/OutputThread.cpp) en cuadros mostrados con entrada registrada. No incluye el retardo físico del dispositivo ni del panel. Una sola comparación no aísla el efecto del HUD si cambia la escena.
+
 ## Compilación y pruebas
 
-Se necesitan Windows x64, .NET 8 SDK, Visual Studio 2022 con herramientas C++ x64 y Windows SDK. Las pruebas gráficas requieren una GPU y un escritorio activo.
+Se necesitan Windows x64, .NET 8 SDK, Visual Studio 2022 con herramientas C++ x64 y Windows SDK. El primer comando descarga y verifica [PresentMon](docs/PresentMon-LICENSE.txt) para mediciones externas. Windows puede pedir permisos para esas mediciones. Las pruebas gráficas requieren una GPU y un escritorio activo.
 
 ```powershell
+.\Tests\Get-PresentMon.ps1
 .\build.cmd
+.\out\tests\Tests.exe timing
+.\out\tests\Tests.exe timing12
+.\out\tests\Tests.exe hud-compare
 .\out\tests\Tests.exe input
 .\out\tests\Tests.exe input12
 .\out\tests\Tests.exe output
@@ -78,6 +98,8 @@ Se necesitan Windows x64, .NET 8 SDK, Visual Studio 2022 con herramientas C++ x6
 ```
 
 `output` y `output12` miden las llamadas a `Present` en el proceso de prueba, de forma independiente del HUD. Comprueban 60 → 30 → 40 FPS, el error absoluto p99 y el rechazo de sesiones duplicadas. La prueba Direct3D 12 también verifica la vuelta a 120 FPS al detener el límite. `auto` y `auto12` comprueban 90 → 80 → 90 y el paso por Fijo a 30 en Direct3D 11 y 12. `games-sim` simula el foco y los botones del mando. `ui-shared` admite que otra instancia tenga el atajo.
+
+`timing` y `timing12` comparan las opciones a 60 FPS con una cola normal y una [cola DXGI con espera](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_3/nf-dxgi1_3-idxgiswapchain2-getframelatencywaitableobject) de un cuadro. Solo la escena propia crea y espera esa cola antes de renderizar. Estas pruebas miden llamadas a Present y tiempo de CPU. `hud-compare` prueba el informe de PresentMon en la escena Direct3D 12.
 
 `auto-global` usa foco simulado, una biblioteca temporal y escenas Direct3D reales para comprobar el cambio de juego, la bandeja, el HUD apagado, la pausa manual y el rechazo ante una señal de anticheat simulada.
 

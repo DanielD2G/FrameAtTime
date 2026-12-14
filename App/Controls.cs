@@ -132,12 +132,18 @@ public partial class MainWindow
         Notice.Text=HasLimitChanges?"Pulsá Aplicar para confirmar los cambios o Esc para descartarlos.":
             pacing.Enabled && renderer is { SupportsLowLatency:false }?
                 "Reiniciá el juego para usar todas las mejoras de baja latencia.":
-            automatic?$"Auto · máximo {limitCeiling} FPS"+(pacing.Enabled?" · Baja latencia":""):
+            renderer is { SupportsTiming:false } && pacing.Mode==RefreshMode.Fixed?
+                "Límite básico activo. Reiniciá el juego para usar el refresco fijo.":
+            ActiveLimit!=limitCeiling?$"Margen VRR activo · máximo {ActiveLimit} FPS":
+            !automatic && pacing.EffectiveHz(fps,outputDisplay!)!=fps?
+                $"Refresco fijo · {pacing.EffectiveHz(fps,outputDisplay!):0.###} FPS":
+            automatic?$"Auto · máximo {ActiveLimit} FPS"+(pacing.Enabled?" · Baja latencia":""):
             pacing.Enabled?"Baja latencia activada":"Límite fijo dentro del juego";
     }
 
     void ToggleHudClick(object sender,RoutedEventArgs e)
     {
+        CancelComparison();
         if(Idle) SetMeter(!meterEnabled);
         else if(quickWindow!=0)
         {

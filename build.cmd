@@ -16,4 +16,5 @@ dotnet publish App -c Release -o out --no-self-contained --nologo || exit /b 1
 copy /y out\FrameAtTime.Probe.exe out\tests\ >nul || exit /b 1
 copy /y out\FrameAtTime.Pacer.dll out\tests\ >nul || exit /b 1
 copy /y out\FrameAtTime.Advice.dll out\tests\ >nul || exit /b 1
+if exist out\PresentMon-2.3.0-x64.exe copy /y out\PresentMon-2.3.0-x64.exe out\tests\ >nul || exit /b 1
 out\tests\Tests.exe || exit /b 1

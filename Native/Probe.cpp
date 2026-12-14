@@ -32,9 +32,18 @@ class Scene {
     ComPtr<ID3D11RenderTargetView> target;
     Probe12 native12;
     UINT flags = 0;
+    HANDLE ready=nullptr;
+    void enableQueueWait() {
+        ComPtr<IDXGISwapChain2> swap;
+        DXGI_SWAP_CHAIN_DESC1 desc{};
+        if(SUCCEEDED(chain->GetDesc1(&desc)) && (desc.Flags&DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT)
+            && SUCCEEDED(chain.As(&swap)) && SUCCEEDED(swap->SetMaximumFrameLatency(1)))
+            ready=swap->GetFrameLatencyWaitableObject();
+        std::fprintf(stderr,"DXGI queue wait: %s\n",ready?"enabled":"unavailable");
+    }
 public:
     HWND handle() const { return window; }
-    void open(bool source, bool dx12) {
+    void open(bool source, bool dx12,bool waitable) {
         constexpr int w = 480, h = 132;
         RECT work{};
         SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
@@ -43,8 +52,9 @@ public:
             work.right - w - 32, work.bottom - h - 48, w, h);
         if (!window) std::exit(3);
         if (dx12) {
-            native12.open(window, chain, flags);
-            ShowWindow(window, SW_SHOWNORMAL);
+            native12.open(window, chain, flags,waitable);
+            if(waitable) enableQueueWait();
+            ShowWindow(window, waitable ? SW_SHOWNOACTIVATE : SW_SHOWNORMAL);
             return;
         }
         ComPtr<ID3D11Device> device;
@@ -75,14 +85,27 @@ public:
             desc.Flags = DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
             flags = DXGI_PRESENT_ALLOW_TEARING;
         }
-        check(factory->CreateSwapChainForHwnd(device.Get(), window, &desc, nullptr, nullptr, &chain));
+        if(waitable) desc.Flags |= DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+        HRESULT result=factory->CreateSwapChainForHwnd(device.Get(),window,&desc,nullptr,nullptr,&chain);
+        if(FAILED(result) && waitable) {
+            desc.Flags &= ~DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+            result=factory->CreateSwapChainForHwnd(device.Get(),window,&desc,nullptr,nullptr,&chain);
+        }
+        check(result);
+        if(waitable) enableQueueWait();
         factory->MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER);
         ComPtr<ID3D11Texture2D> buffer;
         check(chain->GetBuffer(0, IID_PPV_ARGS(&buffer)));
         check(device->CreateRenderTargetView(buffer.Get(), nullptr, &target));
-        ShowWindow(window, source ? SW_SHOWNORMAL : SW_SHOWNOACTIVATE);
+        ShowWindow(window, source && !waitable ? SW_SHOWNORMAL : SW_SHOWNOACTIVATE);
     }
     bool render(double time,int pointer=-1,bool highlight=false) {
+        // This probe owns the queue. Do not consume a game's waitable signal.
+        if(ready && WaitForSingleObjectEx(ready,100,FALSE)!=WAIT_OBJECT_0) {
+            std::fprintf(stderr,"DXGI queue wait: disabled after timeout or error\n");
+            CloseHandle(ready);
+            ready=nullptr;
+        }
         MSG msg;
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&msg);
         if (!IsWindow(window)) return false;
@@ -103,7 +126,7 @@ public:
         return true;
     }
     HRESULT present() { return chain->Present(0, flags); }
-    ~Scene() { if (window) DestroyWindow(window); }
+    ~Scene() { if(ready) CloseHandle(ready); if (window) DestroyWindow(window); }
 };
 
 #include "PacerClient.hpp"
@@ -151,7 +174,8 @@ int main(int argc, char** argv) {
     const bool mouse=mode=="--mouse" || mode=="--mouse12";
     const bool input=mouse || mode=="--input" || mode=="--input12";
     const bool plain=mode=="--plain" || mode=="--plain12";
-    const bool source=input || mode=="--source" || mode=="--source12";
+    const bool waitable=mode=="--queue" || mode=="--queue12";
+    const bool source=waitable || input || mode=="--source" || mode=="--source12";
     const bool dx12=mode.ends_with("12");
     const bool graphics=source || plain || mode=="--d3d";
     if (!graphics && mode!="--clock") return 1;
@@ -177,7 +201,7 @@ int main(int argc, char** argv) {
         }).detach();
     }
     Scene scene;
-    if (graphics) scene.open(source || plain, dx12);
+    if (graphics) scene.open(source || plain, dx12,waitable);
     PacerClient plugin;
     if(source && !plugin.connect(scene.handle(),Session::OfflineOptIn)) return 5;
     ProbeInput buttons;
