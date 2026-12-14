@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -90,33 +89,6 @@ internal sealed class RunSummary(string path, string mode, double hertz, DateTim
         if (bucketMs>0) graph.Add((int)Math.Round(1000*bucketFrames/bucketMs));
         return new(id,started,mode,Math.Round(hertz,3),(int)Math.Round(inputMs/1000),frames,
             Math.Round(1000*frames/displayMs,2),p/4d,graph.ToArray(),decisions.ToArray(),estimate,events,InGame:mode is "Auto" or "Paced",FixedLimit:fixedLimit);
-    }
-
-    public static GameRun Import(string exe,string csv,double hz)
-    {
-        using var lines=File.ReadLines(csv).GetEnumerator();
-        if (!lines.MoveNext()) throw new IOException("Empty CSV.");
-        var header=lines.Current;
-        var columns=header.Split(',');
-        int app=Array.FindIndex(columns,x=>x.Trim().Equals("Application",StringComparison.OrdinalIgnoreCase));
-        int pid=Array.FindIndex(columns,x=>x.Trim().Equals("ProcessID",StringComparison.OrdinalIgnoreCase));
-        if(app<0 || pid<0) throw new IOException("Choose a PresentMon v1 CSV with application names.");
-        var summary=new RunSummary(exe,"Imported",hz,File.GetLastWriteTimeUtc(csv));
-        PresentCsv? parser=null;
-        while(lines.MoveNext())
-        {
-            if(parser==null)
-            {
-                var row=lines.Current.Split(',');
-                if (row.Length<=Math.Max(app,pid) || !row[app].Trim('"').Equals(System.IO.Path.GetFileName(exe),StringComparison.OrdinalIgnoreCase) ||
-                    !int.TryParse(row[pid],NumberStyles.None,CultureInfo.InvariantCulture,out int id)) continue;
-                parser=new PresentCsv(id);
-                parser.ReadFrame(header);
-            }
-            if(parser.ReadFrame(lines.Current) is { } frame)
-                summary.Add(new Sample(0,frame.Presented,frame.Displayed,frame.Dropped));
-        }
-        return summary.Snapshot() ?? throw new IOException("No displayed frames found for this executable.");
     }
 }
 

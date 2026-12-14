@@ -38,10 +38,10 @@ internal sealed class PanelTrace : IDisposable
     internal string? Error => worker.Exception?.GetBaseException().Message;
     internal bool TryRead(out Sample sample) => intervals.TryDequeue(out sample);
 
-    public PanelTrace(Display display,int expectedRefreshes = 0)
+    public PanelTrace(Display display,int expectedRefreshes)
     {
         expected = expectedRefreshes;
-        var read = Nvidia.FlipReader(display.Device);
+        var read = NvidiaDisplay.FlipReader(display.Device);
         _ = read();
         worker = Task.Factory.StartNew(() => Track(read), TaskCreationOptions.LongRunning);
     }

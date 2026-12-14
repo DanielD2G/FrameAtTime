@@ -25,12 +25,10 @@ public partial class MainWindow
     nint lastWindow, muted, quickWindow;
     int lastPid;
     long retryAt;
-    bool quickHidden,previewing;
+    bool quickHidden;
     PresentStream? preview;
     internal bool Watching => preview!=null;
-    bool PreviewAvailable => Idle || mode==Mode.Profile && panel==null && trace==null && !recording;
-    bool CanControl(int pid) => PreviewAvailable ||
-        (processId==pid && (mode==Mode.Output || mode==Mode.Tracking && !recording));
+    bool CanControl(int pid) => Idle || mode==Mode.Output && processId==pid;
     internal bool HasLimitKey => limitKey;
     internal void StartWatcher()
     {
@@ -95,7 +93,7 @@ public partial class MainWindow
             else if(!Hud.IsVisible) { PlaceHud(window); Hud.Show(); Hud.UpdateStats(); }
             return;
         }
-        if(!PreviewAvailable || registered.Count==0 || (!manual && !meterEnabled)) return;
+        if(!Idle || registered.Count==0 || (!manual && !meterEnabled)) return;
         if(window!=lastWindow || pid!=lastPid)
         {
             StopMeter();
@@ -117,24 +115,16 @@ public partial class MainWindow
             preview=new PresentStream(pid,window);
             // A pinned app follows the same registered window as the HUD.
             // History stays separate from the live samples.
-            if(Idle)
-            {
-                if(Home.Selected?.Path.Equals(path,StringComparison.OrdinalIgnoreCase)!=true &&
-                    Home.Games.FirstOrDefault(g=>g.Path.Equals(path,StringComparison.OrdinalIgnoreCase)) is { } activeGame)
-                    Home.SelectGame(activeGame);
-                FollowDisplay(window);
-                Plot.Target=0;
-                Plot.Reset("Esperando cuadros del juego…");
-                Stats.Text="Midiendo cuadros del juego…";
-                Stats.ToolTip="FPS de presentación del juego";
-                previewing=true;
-            }
-            Hud.Reset(Path.GetFileNameWithoutExtension(path),0,false);
+            if(Home.Selected?.Path.Equals(path,StringComparison.OrdinalIgnoreCase)!=true &&
+                Home.Games.FirstOrDefault(g=>g.Path.Equals(path,StringComparison.OrdinalIgnoreCase)) is { } activeGame)
+                Home.SelectGame(activeGame);
+            FollowDisplay(window);
+            Plot.Target=0;
+            Plot.Reset("Esperando cuadros del juego…");
+            Stats.Text="Midiendo cuadros del juego…";
+            Stats.ToolTip="FPS de presentación del juego";
+            Hud.Reset(Path.GetFileNameWithoutExtension(path),0);
             Hud.Clear("Esperando cuadros del juego");
-            if(mode==Mode.Profile && string.Equals(exe,path,StringComparison.OrdinalIgnoreCase))
-            {
-                Hud.LimitLabel.Text=Plot.Target>0?$"Perfil {Plot.Target} FPS":"Sin límite de la app";
-            }
             PlaceHud(window);
             Hud.Show();
             lastSample=Environment.TickCount64;
@@ -144,7 +134,7 @@ public partial class MainWindow
         {
             StopMeter();
             retryAt=Environment.TickCount64+2000;
-            Notice.Text=ex is FileNotFoundException?"Juego sin integración · podés medir con PresentMon.":ex.Message;
+            Notice.Text=ex is FileNotFoundException?"Juego sin integración. Pulsá Aplicar para iniciar el límite en juegos compatibles.":ex.Message;
         }
     }
 
@@ -167,7 +157,7 @@ public partial class MainWindow
             StopMeter();
             return;
         }
-        if(previewing && Idle && IsVisible && !Meter.IsVisible)
+        if(IsVisible && !Meter.IsVisible)
         {
             Meter.Visibility=Visibility.Visible;
             Home.Visibility=Visibility.Collapsed;
@@ -176,18 +166,15 @@ public partial class MainWindow
         {
             lastSample=Environment.TickCount64;
             Hud.Add(new Sample(0,interval));
-            if(previewing) Plot.Add(interval);
+            Plot.Add(interval);
         });
         if(Environment.TickCount64-lastSample>3000 && Hud.Plot.Mean!=null)
         {
             Hud.Clear("Esperando cuadros del juego");
-            if(previewing)
-            {
-                Plot.Reset("Esperando cuadros del juego…");
-                Stats.Text="Sin muestras recientes";
-            }
+            Plot.Reset("Esperando cuadros del juego…");
+            Stats.Text="Sin muestras recientes";
         }
-        if(previewing && IsVisible && Plot.Mean is double ms)
+        if(IsVisible && Plot.Mean is double ms)
         {
             Stats.Text=$"{1000/ms:0.#} FPS    ·    {ms:0.00} ms    ·    Juego";
             Plot.InvalidateVisual();
@@ -203,14 +190,10 @@ public partial class MainWindow
         if(preview==null) return;
         preview.Dispose();
         preview=null;
-        if(previewing)
-        {
-            previewing=false;
-            Meter.Visibility=Visibility.Collapsed;
-            Home.Visibility=Visibility.Visible;
-        }
+        Meter.Visibility=Visibility.Collapsed;
+        Home.Visibility=Visibility.Visible;
         Hud.Hide();
-        if(PreviewAvailable) timer.Stop();
+        timer.Stop();
     }
 
     internal void LimitShortcut()
@@ -227,9 +210,7 @@ public partial class MainWindow
             return;
         }
         if(!MatchGame(window,pid,out string path)) return;
-        bool sameProfile=mode==Mode.Profile && path.Equals(exe,StringComparison.OrdinalIgnoreCase) &&
-            panel==null && (trace==null || !recording && pid==processId);
-        if(!Idle && !sameProfile && !(mode==Mode.Tracking && pid==processId && !recording)) return;
+        if(!CanControl(pid)) return;
         try
         {
             var preset=SelectedLimit(path);

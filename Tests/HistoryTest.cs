@@ -54,16 +54,4 @@ static class HistoryTest
         }
         finally {temp.Delete(true);}
     }
-
-    internal static int Import(string exe,string hz,string[] files)
-    {
-        var history=new GameHistory(GameHistory.DefaultPath);
-        foreach(string file in files)
-        {
-            var run=RunSummary.Import(exe,file,double.Parse(hz,System.Globalization.CultureInfo.InvariantCulture));
-            history.Save(exe,run);
-            Console.WriteLine($"{Path.GetFileName(file)} · {run.Fps} FPS · {run.Target} estimated · {history.Bytes} bytes");
-        }
-        return 0;
-    }
 }

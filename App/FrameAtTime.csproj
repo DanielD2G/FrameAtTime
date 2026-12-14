@@ -15,7 +15,7 @@
   <ItemGroup><InternalsVisibleTo Include="Tests" /></ItemGroup>
   <ItemGroup><Resource Include="..\docs\FrameAtTime.png" Link="FrameAtTime.png" /></ItemGroup>
   <!-- The injector only loads the exact Pacer DLL built with this app (build.cmd compiles it first). -->
-  <Target Name="PacerHash" BeforeTargets="CoreGenerateAssemblyInfo" Condition="Exists('..\out\FrameAtTime.Pacer.dll')">
+  <Target Name="PacerHash" BeforeTargets="CreateGeneratedAssemblyInfoInputsCacheFile" Condition="Exists('..\out\FrameAtTime.Pacer.dll')">
     <GetFileHash Files="..\out\FrameAtTime.Pacer.dll" Algorithm="SHA256" HashEncoding="hex">
       <Output TaskParameter="Hash" PropertyName="PacerSha256" />
     </GetFileHash>

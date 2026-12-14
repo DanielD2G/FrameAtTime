@@ -17,6 +17,14 @@ static class UiTest
         image.Save(output);
     }
 
+    static void CheckOpaque(Window window,RenderTargetBitmap snapshot)
+    {
+        var pixel=new byte[4];
+        snapshot.CopyPixels(new Int32Rect(9,45,1,1),pixel,4,0);
+        if(window.AllowsTransparency || window.Opacity!=1 || pixel[3]!=255)
+            throw new Exception($"{window.Title} should have an opaque background");
+    }
+
     static void CheckGlass(Window window,string name,RenderTargetBitmap snapshot)
     {
         // Check the unobstructed left margin. Only the background should be translucent.
@@ -50,7 +58,7 @@ static class UiTest
             var app = new App();
             app.InitializeComponent();
             var hud = new Overlay();
-            hud.Reset("NVIDIA · Whole display",fps,false);
+            hud.Reset("NVIDIA · Whole display",fps);
             hud.Loaded += async (_,_) =>
             {
                 try
@@ -63,18 +71,27 @@ static class UiTest
                     bool captured = false;
                     var hwnd = new WindowInteropHelper(hud).Handle;
                     int hidden = 0;
+                    double peak = 0;
                     while (watch.Elapsed.TotalSeconds < seconds)
                     {
                         await Task.Delay(200);
                         if (trace.Error != null) throw new IOException(trace.Error);
-                        while (trace.TryRead(out var sample)) hud.Add(sample);
+                        while (trace.TryRead(out var sample))
+                        {
+                            hud.Add(sample);
+                            peak = Math.Max(peak, fps>0 ? Math.Abs(sample.Ms-1000d/fps) : sample.Ms);
+                        }
                         if (changeAfter > 0 && watch.Elapsed.TotalSeconds >= changeAfter)
                         {
                             changeAfter = 0;
                             trace.ChangeDivisor(display.Divisor(nextFps));
                             hud.ChangeRate(nextFps);
+                            fps=nextFps;
+                            peak=0;
                         }
-                        hud.UpdatePanel(trace);
+                        hud.UpdateStats();
+                        var misses = trace.ExpectedRefreshes > 0 ? $"   ·   {trace.OffCadence} off" : "";
+                        hud.Detail.Text = FormattableString.Invariant($"{(fps>0?"Peak error":"Max")} {peak:0.0000} ms{misses}   ·   {trace.Gaps} gaps");
                         if (!IsWindowVisible(hwnd)) hidden++;
                         if (!captured && watch.Elapsed.TotalSeconds > seconds/2.0)
                         {
@@ -111,7 +128,7 @@ static class UiTest
     static extern bool SetForegroundWindow(nint hwnd);
     [DllImport("user32.dll")]
     static extern nint GetForegroundWindow();
-    public static int Run(int externalPid=0,string? replay=null,bool output=false,bool auto=false,bool home=false,bool games=false,bool simulateFocus=false, bool shared=false,bool dx12=false)
+    public static int Run(bool output=false,bool auto=false,bool home=false,bool games=false,bool simulateFocus=false, bool shared=false,bool dx12=false)
     {
         int result = 1;
         var thread = new Thread(() =>
@@ -166,7 +183,7 @@ static class UiTest
                         async Task WaitFor(Func<bool> ok,string label)
                         {
                             for(int i=0;i<70 && !ok();i++) await Task.Delay(100);
-                            Console.WriteLine($"{label}  Focus {(simulateFocus?"simulated":(GetForegroundWindow()==game.MainWindowHandle).ToString())} HUD {win.Hud.IsVisible}, auto {win.AutoLabel.Text}, meter {win.Watching}, frames {win.Hud.Frames}, {win.Notice.Text}");
+                            Console.WriteLine($"{label}  Focus {(simulateFocus?"simulated":(GetForegroundWindow()==game.MainWindowHandle).ToString())} HUD {win.Hud.IsVisible}, action {win.ApplyButton.Content}, meter {win.Watching}, frames {win.Hud.Frames}, {win.Notice.Text}");
                             Assert(ok());
                         }
                         try
@@ -242,16 +259,6 @@ static class UiTest
                         win.ShowHome();
                         await Task.Delay(100);
                         Capture("home");
-                        win.Hud.Reset("Missing DXGI",90,true);
-                        for(int i=0;i<12;i++) win.Hud.Add(new Sample(90,12.5));
-                        win.Hud.RenderStats();
-                        Assert(win.Hud.Rate.Text=="80.0 FPS" && win.Hud.DataSource.Text.StartsWith("Envíos") && win.Hud.Plot.Submissions && win.Hud.Plot.Mean==12.5 && !win.Hud.Plot.Stable);
-                        win.Hud.Add(new Sample(90,12.5,10));
-                        win.Hud.RenderStats();
-                        Assert(win.Hud.Rate.Text=="100.0 FPS");
-                        for(int i=0;i<4;i++) win.Hud.Add(new Sample(90,12.5));
-                        win.Hud.RenderStats();
-                        Assert(win.Hud.Rate.Text=="80.0 FPS");
                         var demoGames=history!.Read().Where(g=>g.Name=="Assetto Corsa").ToList();
                         if(demoGames.Count>0) {
                             win.Home.LoadGames(demoGames,history.Bytes);
@@ -292,7 +299,7 @@ static class UiTest
                         Assert(helpY>=0 && helpY+help.ActualHeight<=menu.ActualHeight);
                         menu.IsOpen=false;
                         await Task.Delay(100);
-                        if(pixel[3] is <235 or >253 || pixel.Take(3).Max()>15)
+                        if(pixel[3]!=255 || pixel.Take(3).Max()>24)
                             throw new Exception("Library menu has a light or transparent icon gutter");
                         Console.WriteLine("Dark menu, highlight and scrolling passed.");
                         if(win.Home.Selected!=null) { Click(win.FixedMode); win.Target.Text="57"; }
@@ -306,31 +313,25 @@ static class UiTest
                         Assert(!tray.IsOpen && win.Home.IsVisible);
                         if(win.Home.Selected!=null) Assert(win.Target.Text=="57" && win.Target.ToolTip?.ToString()=="FPS objetivo");
                         var dialog=new Prompt(win,"Remove game");
-                        dialog.ContentRendered+=(_,_)=>{ Capture("confirm",dialog); dialog.Close(); };
-                        Assert(!dialog.ShowMessage("Remove this game and its session summaries? Saved profiles and CSV files will stay in place.","Remove"));
-                        var picker=new FilePicker(".exe",false,AppContext.BaseDirectory){Owner=win};
+                        dialog.ContentRendered+=(_,_)=>{ CheckOpaque(dialog,Capture("confirm",dialog)); dialog.Close(); };
+                        Assert(!dialog.ShowMessage("Remove this game and its session summaries?","Remove"));
+                        var picker=new FilePicker(AppContext.BaseDirectory){Owner=win};
                         picker.ContentRendered+=async (_,_)=>{
                             for(int i=0;i<30 && picker.Entries.Items.Count==0;i++) await Task.Delay(60);
                             picker.Filter.Text="FrameAtTime.Probe";
                             await Task.Delay(100);
-                            Capture("picker",picker);
+                            CheckOpaque(picker,Capture("picker",picker));
                             if(picker.Entries.Items.Count==1) {picker.Entries.SelectedIndex=0;Click(picker.Accept);}
                             else picker.Close();
                         };
-                        Assert(picker.ShowDialog()==true && picker.Files.SequenceEqual(new[]{testGame}));
+                        Assert(picker.ShowDialog()==true && picker.SelectedFile==testGame);
                         win.WindowState=WindowState.Minimized;
                         await Task.Delay(220);
                         Assert(!win.IsVisible && win.Idle);
                         win.Restore(true);
                         await Task.Delay(200);
-                        win.Start(MainWindow.Mode.Clock);
-                        await Task.Delay(1100);
-                        Assert(win.Plot.Mean>0 && win.Meter.IsVisible);
+                        Assert(win.Home.IsVisible && !win.ReturnHome.IsVisible && Equals(win.ApplyButton.Content,"Aplicar"));
                         Assert(Math.Abs(win.ActualWidth-488)<2 && Math.Abs(win.ActualHeight-338)<2);
-                        Capture("meter-home");
-                        Assert(!win.ReturnHome.IsVisible && win.AutoButton.IsVisible);
-                        Click(win.AutoButton);
-                        Assert(win.Idle && win.Home.IsVisible);
                         win.Close();
                         await Task.Delay(180);
                         Assert(!win.IsVisible);
@@ -338,7 +339,7 @@ static class UiTest
                         Assert(win.Home.IsVisible);
                         win.Home.LoadGames(new(),0);
                         await Task.Delay(120);
-                        CheckGlass(win,"home",Capture("home-empty"));
+                        CheckOpaque(win,Capture("home-empty"));
                         // The frameless window must remain draggable, resizable and clickable.
                         nint Hit(double x,double y)
                         {
@@ -348,7 +349,7 @@ static class UiTest
                         }
                         Assert(Hit(180,20)==2 && Hit(2,100)==10 && Hit(win.ActualWidth-25,22)==1);
                         Assert(!win.ApplyButton.IsEnabled && win.Home.GetStarted.IsVisible && !win.GamePicker.IsVisible);
-                        Console.WriteLine("Home, idle clock, meter navigation, tray close and restore passed.");
+                        Console.WriteLine("Home, game picker, tray close and restore passed.");
                         result=0;
                         return;
                     }
@@ -357,14 +358,14 @@ static class UiTest
                         win.CreateTray();
                         string path = Path.Combine(AppContext.BaseDirectory,"FrameAtTime.Probe.exe");
                         win.ArmAuto(path);
-                        Assert(!win.ApplyButton.IsEnabled && win.AutoLabel.Text=="Cancelar");
-                        Click(win.AutoButton);
-                        Assert(win.Idle && win.Home.IsVisible && win.AutoLabel.Text=="Detener");
+                        Assert(win.ApplyButton.IsEnabled && Equals(win.ApplyButton.Content,"Cancelar"));
+                        Click(win.ApplyButton);
+                        Assert(win.Idle && win.Home.IsVisible && Equals(win.ApplyButton.Content,"Aplicar"));
                         Assert(win.Home.Selected?.Path==path);
                         win.Target.Text="90";
                         Click(win.AutoMode);
                         Click(win.ApplyButton);
-                        Assert(!win.ApplyButton.IsEnabled && win.AutoLabel.Text=="Cancelar");
+                        Assert(win.ApplyButton.IsEnabled && Equals(win.ApplyButton.Content,"Cancelar"));
                         await Task.Delay(300);
                         Capture("auto-wait");
                         using var source = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path,"--source 90") {
@@ -398,7 +399,7 @@ static class UiTest
                             Capture("auto-high");
                             Capture("auto-high-overlay",win.Hud);
                             Assert(win.Plot.Target==90 && win.Plot.Mean is >10.7 and <11.5);
-                            Assert(!win.ApplyButton.IsEnabled && win.ActualWidth==488 && win.ActualHeight==338);
+                            Assert(win.ApplyButton.IsEnabled && Equals(win.ApplyButton.Content,"Detener") && win.ActualWidth==488 && win.ActualHeight==338);
                             Click(win.ReturnHome);
                             await Task.Delay(150);
                             Assert(win.Home.IsVisible && !win.Meter.IsVisible && win.Hud.IsVisible);
@@ -409,7 +410,7 @@ static class UiTest
                             Click(win.HudButton);
                             Assert(win.Hud.IsVisible);
                             Click(win.FixedMode);
-                            Assert(win.ApplyButton.IsEnabled && win.StateLabel.Text.StartsWith("Auto"));
+                            Assert(Equals(win.ApplyButton.Content,"Aplicar") && win.StateLabel.Text.StartsWith("Auto"));
                             win.Target.Text="30";
                             await Task.Delay(100);
                             Assert(win.Plot.Target==90 && win.ApplyButton.IsEnabled && win.Notice.Text.Contains("confirmar"));
@@ -417,7 +418,7 @@ static class UiTest
                             Click(win.ApplyButton);
                             await Watch(2);
                             Capture("fixed-limit");
-                            Assert(!win.ApplyButton.IsEnabled && win.StateLabel.Text.Contains("Fijo") && win.AutoLabel.Text=="Detener" && win.Plot.Target==30 && win.Plot.Mean is >31 and <35);
+                            Assert(win.ApplyButton.IsEnabled && win.StateLabel.Text.Contains("Fijo") && Equals(win.ApplyButton.Content,"Detener") && win.Plot.Target==30 && win.Plot.Mean is >31 and <35);
                             Click(win.AutoMode);
                             Assert(win.Target.Text=="90");
                             Click(win.ApplyButton);
@@ -431,7 +432,7 @@ static class UiTest
                             await drain;
                         }
                         await Task.Delay(800);
-                        Assert(!win.Hud.IsVisible && !win.Plot.Limiting && !win.Hud.Plot.Limiting && win.AutoLabel.Text=="Detener");
+                        Assert(!win.Hud.IsVisible && !win.Plot.Limiting && !win.Hud.Plot.Limiting && Equals(win.ApplyButton.Content,"Aplicar"));
                         var runs=history!.Read().Single().Runs;
                         Assert(runs.Any(r=>r.Decisions.Contains(80)) && runs.Any(r=>r.Mode=="Paced"));
                         win.Home.SelectRun(runs.First(r=>r.Decisions.Contains(80)));
@@ -453,7 +454,7 @@ static class UiTest
                             win.StartOutput(path,plain.Id,60);
                             await Task.Delay(1400);
                             Assert(win.Plot.Limiting && win.Hud.Plot.Limiting && win.Plot.Mean is >15 and <18);
-                            Click(win.AutoButton);
+                            Click(win.ApplyButton);
                             Assert(win.Idle && !win.Plot.Limiting && !win.Hud.Plot.Limiting);
                             await plain.WaitForExitAsync();
                             await plainLog;
@@ -493,7 +494,7 @@ static class UiTest
                         Console.WriteLine(win.Stats.Text+" "+win.Hud.Detail.Text);
                         if(dx12)
                         {
-                            Click(win.AutoButton);
+                            Click(win.ApplyButton);
                             Assert(win.Idle && !win.Hud.Plot.Limiting && !win.Plot.Limiting);
                         }
                         await source.WaitForExitAsync();
@@ -525,96 +526,77 @@ static class UiTest
                         result = 0;
                         return;
                     }
-                    if (replay != null)
+                    async Task CheckMenu(string name,params string[] expected)
                     {
-                        win.ReplayFile(replay);
-                        await Task.Delay(14000);
-                        int before = win.Hud.Frames;
-                        Assert(before > 100 && win.Hud.IsVisible && !win.ApplyButton.IsEnabled);
-                        Capture("overlay-replay",win.Hud);
-                        win.ToggleOverlay();
-                        await Task.Delay(1000);
-                        Assert(win.Hud.Frames > before && !win.Hud.IsVisible);
-                        win.ToggleOverlay();
-                        Console.WriteLine($"Replayed {win.Hud.Frames} presents. {win.Hud.Detail.Text}");
-                        result = 0;
-                        return;
-                    }
-                    if (externalPid != 0)
-                    {
-                        win.SelectProfile(ExecutablePath.ForPid(externalPid),externalPid);
-                        win.MonitorGame(true);
-                        win.WindowState = WindowState.Minimized;
-                        await Task.Delay(14000);
-                        Console.WriteLine($"Samples after 14 s: {win.Hud.Frames} · {win.Stats.Text}");
-                        Capture("overlay-game",win.Hud);
-                        int n = win.Hud.Frames;
-                        await Task.Delay(24500);
-                        Capture("overlay-result",win.Hud);
-                        Console.WriteLine($"Final: {win.Hud.Frames} · {win.Status.Text} · {win.Stats.Text} · {win.Stats.ToolTip}");
-                        Assert(n > 20 && win.Hud.Frames > n && win.Hud.IsVisible && win.Stats.Text.StartsWith("Dropped"));
-                        result = 0;
-                        return;
+                        Click(win.MeterOptions);
+                        await Task.Delay(160);
+                        var menu=opened ?? throw new Exception("Settings menu unavailable");
+                        var items=menu.Items.OfType<MenuItem>().ToArray();
+                        Assert(menu.IsOpen && menu.Items[0] is MenuItem && menu.Items[^1] is MenuItem);
+                        Assert(items.Select(x=>x.Header.ToString()).SequenceEqual(expected));
+                        Assert(items.All(x=>string.IsNullOrEmpty(x.InputGestureText)));
+                        Capture(name,menu);
+                        menu.IsOpen=false;
+                        await Task.Delay(120);
                     }
                     Assert(win.Home.IsVisible && win.Idle);
-                    win.Start(MainWindow.Mode.Clock);
-                    await Task.Delay(2000);
-                    Assert(win.Plot.Mean is > 7 and < 10);
-                    Capture("clock");
+                    await CheckMenu("empty-menu","Cómo funciona");
+                    win.Home.LoadGames(new(){new SavedGame(testGame,"Probe",new())},0);
+                    await CheckMenu("game-menu","Quitar juego…","Cómo funciona");
+                    Assert(win.ApplyButton.IsEnabled && Equals(win.ApplyButton.Content,"Aplicar"));
+                    CheckOpaque(win,Capture("game-ready"));
                     Click(win.Pin);
                     Assert(win.Topmost);
-                    win.Start(MainWindow.Mode.Direct3D);
-                    await Task.Delay(2400);
-                    Assert(win.Plot.Mean is > 7 and < 10);
-                    Capture("d3d11");
-                    Assert(win.Hud.IsVisible && win.Hud.Frames > 100);
-                    if(shared) Assert(!win.HasShortcut && win.Hud.Shortcut.Text=="HUD");
-                    else Assert(win.HasShortcut);
-                    CheckGlass(win.Hud,"hud",Capture("overlay",win.Hud));
-                    int previous = win.Hud.Frames;
-                    var hwnd = new WindowInteropHelper(win).Handle;
-                    Assert(PostMessageW(hwnd,0x312,0x4641,0));
-                    await Task.Delay(350);
-                    Assert(!win.Hud.IsVisible && win.Hud.Frames > previous);
-                    Assert(PostMessageW(hwnd,0x312,0x4641,0));
-                    await Task.Delay(120);
-                    Assert(win.Hud.IsVisible);
-                    win.Target.Text = "0";
-                    Click(win.ApplyButton);
-                    Assert(win.Notice.Text.StartsWith("Elegí"));
-                    win.Target.Text = "60";
-                    Click(win.ApplyButton);
-                    await Task.Delay(1600);
-                    Assert(win.Plot.Mean is > 16 and < 18);
-                    Capture("live");
-                    Capture("overlay-change",win.Hud);
-                    win.SelectProfile("FrameAtTime.Probe.exe",0);
-                    await Task.Delay(300);
-                    Assert(win.Plot.Mean == null && win.Status.Text.StartsWith("Límite NVIDIA"));
-                    Capture("profile");
-                    Click(win.MeterOptions);
-                    await Task.Delay(160);
-                    var options=opened ?? throw new Exception("Driver menu unavailable");
-                    var labels=options.Items.OfType<MenuItem>().Select(x=>x.Header?.ToString()).ToArray();
-                    Assert(labels.Contains("Medir toda la pantalla · NVIDIA") && labels.Contains("Límite de FPS en NVIDIA…"));
-                    Capture("profile-menu",options);
-                    options.IsOpen=false;
-                    if (Displays.Read().Count == 1)
+                    using var probe = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(testGame,"--source 120") {
+                        UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true })!;
+                    var log=probe.StandardOutput.ReadToEndAsync();
+                    try
                     {
-                        win.StartPanel();
-                        await Task.Delay(1200);
-                        Assert(win.Hud.IsVisible && win.Hud.Frames > 1 && win.Plot.Mean > 0);
-                        Capture("display-monitor");
-                        int count = win.Hud.Frames;
-                        win.ToggleOverlay();
-                        await Task.Delay(600);
-                        win.ToggleOverlay();
-                        Assert(win.Hud.IsVisible && win.Hud.Frames > count);
-                        win.SelectProfile("FrameAtTime.Probe.exe",0);
-                        Assert(win.Plot.Mean == null);
-                        Console.WriteLine("Whole display tracking and hidden HUD sampling passed.");
+                        for(int i=0;i<50 && probe.MainWindowHandle==0;i++) { await Task.Delay(100); probe.Refresh(); }
+                        int start=Math.Min(120,Displays.ForWindow(probe.MainWindowHandle).Maximum);
+                        Click(win.FixedMode);
+                        win.Target.Text=start.ToString();
+                        Click(win.ApplyButton);
+                        Assert(win.ApplyButton.IsEnabled && Equals(win.ApplyButton.Content,"Detener"));
+                        await Task.Delay(2400);
+                        Assert(win.Plot.Mean is double mean && Math.Abs(mean-1000d/start)<1);
+                        Assert(win.Hud.IsVisible && win.Hud.Frames>30);
+                        await CheckMenu("live-menu","Mostrar HUD al abrir un juego","Cómo funciona");
+                        if(shared) Assert(!win.HasShortcut && win.Hud.Shortcut.Text=="HUD");
+                        else Assert(win.HasShortcut);
+                        CheckGlass(win.Hud,"hud",Capture("overlay",win.Hud));
+                        int previous = win.Hud.Frames;
+                        var hwnd = new WindowInteropHelper(win).Handle;
+                        Assert(PostMessageW(hwnd,0x312,0x4641,0));
+                        await Task.Delay(350);
+                        Assert(!win.Hud.IsVisible && win.Hud.Frames > previous);
+                        Assert(PostMessageW(hwnd,0x312,0x4641,0));
+                        await Task.Delay(120);
+                        Assert(win.Hud.IsVisible);
+                        Click(win.AutoMode);
+                        Assert(Equals(win.ApplyButton.Content,"Aplicar"));
+                        var escape = new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
+                            PresentationSource.FromVisual(win)!,Environment.TickCount,System.Windows.Input.Key.Escape)
+                            { RoutedEvent=System.Windows.Input.Keyboard.PreviewKeyDownEvent };
+                        win.AutoMode.RaiseEvent(escape);
+                        Assert(escape.Handled && Equals(win.ApplyButton.Content,"Detener") && win.Target.Text==start.ToString());
+                        win.Target.Text = "0";
+                        Assert(Equals(win.ApplyButton.Content,"Aplicar"));
+                        Click(win.ApplyButton);
+                        Assert(win.Notice.Text.StartsWith("Elegí"));
+                        int next=start>=90?60:30;
+                        win.Target.Text = next.ToString();
+                        Click(win.ApplyButton);
+                        await Task.Delay(1600);
+                        Assert(win.Plot.Mean is double changed && Math.Abs(changed-1000d/next)<1);
+                        Assert(Equals(win.ApplyButton.Content,"Detener"));
+                        CheckOpaque(win,Capture("live"));
+                        Capture("overlay-change",win.Hud);
+                        Click(win.ApplyButton);
+                        Assert(win.Idle && win.Home.IsVisible && !win.Hud.IsVisible && Equals(win.ApplyButton.Content,"Aplicar"));
+                        Console.WriteLine($"WPF menus, HUD and live D3D11 change from {start} to {next} FPS passed.");
                     }
-                    Console.WriteLine("WPF, D3D11, live 120 to 60 and profile selection passed.");
+                    finally { probe.StandardInput.Close(); await probe.WaitForExitAsync(); await log; }
                     result = 0;
                 }
                 catch (Exception ex) { Console.Error.WriteLine(ex); }

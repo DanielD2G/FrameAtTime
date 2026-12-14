@@ -1,4 +1,4 @@
-"EndSeconds","Target","PresentMonDisplayMs","AbsentRows","Intervals","ConfirmedPairs","UnevenRefreshes","Reused","WorstDXGIMs","WorstNVAPIMs","MaxClockDifferenceUs"
+"EndSeconds","Target","EventDisplayMs","AbsentRows","Intervals","ConfirmedPairs","UnevenRefreshes","Reused","WorstDXGIMs","WorstNVAPIMs","MaxClockDifferenceUs"
 "6.1583297","60","50.0513","2","3","3","0","0","16.6673","16.6671","73"
 "17.3586932","60","16.7219","2","3","3","0","0","16.6672","16.6672","96.5"
 "33.0588853","30","133.3317","3","4","4","0","0","33.3344","33.3342","73.4"

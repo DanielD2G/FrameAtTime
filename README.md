@@ -6,18 +6,20 @@
 
 Frame At Time is an open-source frame limiter for Windows x64. The goal is to change the frame rate of a running game from a single window and see the effect on individual frame times.
 
-**Current scope**. When a game lacks the `FrameAtTime.Pacer.dll` integration, **Aplicar** loads that same DLL, and no other, into the chosen game and paces its Direct3D 11 or 12 `Present`. It only applies to 64-bit games run by the same user without anticheat. Games with anticheat, protected or elevated processes and non-game programs are refused with the reason. Stopping or closing Frame At Time leaves the game running unlimited. A [Dragon Sword test](INYECTOR.md) confirmed the 30 FPS cap in an existing session. A fresh launch still needs testing. This branch removes the captured-window output used by version 0.7.0.
+**Current scope**. When a game lacks the `FrameAtTime.Pacer.dll` integration, **Aplicar** loads that same DLL, and no other, into the chosen game and paces its Direct3D 11 or 12 `Present`. It only applies to 64-bit games run by the same user without anticheat. Games with anticheat, protected or elevated processes and non-game programs are refused with the reason. Stopping a session or exiting Frame At Time releases the app’s limit. A [Dragon Sword test](INYECTOR.md) confirmed the 30 FPS cap in an existing session. A fresh launch still needs testing. This branch removes the captured-window output used by version 0.7.0.
 
 | Fixed at 60 FPS | Live switch to 30 FPS |
 | --- | --- |
 | ![Confirmed limit](docs/session.png) | ![Yellow line marking the change](docs/output30.png) |
 
+Limits saved to the graphics driver by earlier versions remain active until you change them in the driver settings.
+
 ## Using a compatible application
 
 1. Open Frame At Time and choose the running window with **Añadir juego**.
 2. Select **Fijo** for a fixed rate or **Auto** for an adaptive ceiling. Enter a target and press **Aplicar**. You can change the target while playing.
-3. The green indicator and **Aplicado** appear when the renderer reports frames with the limit active. The graph preserves spikes and shows the measured intervals. Time between calls to Present can differ from time on screen.
-4. **Detener** removes the limit. Closing the window keeps Frame At Time in the tray. Use the tray menu to exit.
+3. The button changes to **Detener**. If the game is closed, the button shows **Cancelar** while waiting for it to open. The indicator turns green when the renderer confirms the limit. The graph preserves spikes and shows the measured intervals. Time between calls to Present can differ from time on screen.
+4. Editing the rate or switching modes brings back **Aplicar** on the same button. Press it to confirm the change or press **Esc** to discard it. Press **Detener** to stop limiting. Closing the window keeps Frame At Time in the tray. Use the tray menu to exit.
 
 | Shortcut | Action for the active registered game |
 | --- | --- |
@@ -27,7 +29,7 @@ Frame At Time is an open-source frame limiter for Windows x64. The goal is to ch
 | **D-pad**, **LB / RB** | Navigate or adjust by 5 FPS |
 | **A / B** | Apply or cancel |
 
-The game also receives controller input. Exclusive fullscreen can hide the HUD.
+The window and menus are opaque. Only the HUD is translucent. The game also receives controller input. Exclusive fullscreen can hide the HUD.
 
 ## Auto FPS and history
 
@@ -37,15 +39,14 @@ Auto estimates capacity by excluding the time spent in its own wait. It lowers t
 | --- | --- |
 | ![Heavier scene](docs/auto-low.png) | ![Recovery](docs/auto-high.png) |
 
-History separates manual caps, Auto decisions and measurements. App-limited sessions and imports are excluded from recommendations. The app keeps up to 64 games, 12 sessions per game and 64 points per curve in `%LOCALAPPDATA%\FrameAtTime\history.json` with a 512 KiB size limit. Live data stays in memory without writing per-session CSV files.
+History separates manual caps and Auto decisions. Measurements saved by earlier versions remain available. The app keeps up to 64 games, 12 sessions per game and 64 points per curve in `%LOCALAPPDATA%\FrameAtTime\history.json` with a 512 KiB size limit. Live data stays in memory without writing per-session CSV files.
 
 ## Build and test
 
-Use Windows x64, .NET 8 SDK, Visual Studio 2022 with x64 C++ tools and the Windows SDK. The second command downloads and verifies [PresentMon](docs/PresentMon-LICENSE.txt) for optional external measurements. Windows may request permission to collect these. Graphics tests require a GPU and an interactive desktop.
+Use Windows x64, .NET 8 SDK, Visual Studio 2022 with x64 C++ tools and the Windows SDK. Graphics tests require a GPU and an interactive desktop.
 
 ```powershell
 .\build.cmd
-.\Tests\Get-PresentMon.ps1
 .\out\tests\Tests.exe output
 .\out\tests\Tests.exe output12
 .\out\tests\Tests.exe inject
@@ -82,4 +83,4 @@ The desktop controller sends the requested rate over a per-window shared memory 
 
 [GitHub Actions](.github/workflows/windows.yml) builds Windows x64, runs deterministic tests and verifies the packages. Pushing a `vX.Y.Z` tag publishes the installer, portable ZIP, checksums, manifest and full update package. Tags ending in `-alpha.1`, `-beta.1` or `-rc.1` create prereleases. Installed builds use [Velopack](docs/Velopack-LICENSE.txt). The portable ZIP requires .NET 8 Desktop Runtime x64 and manual updates.
 
-[Historical measurements](docs/mediciones.md) describe earlier releases and do not establish performance of this branch.
+[Historical measurements](https://github.com/DanielD2G/FrameAtTime/blob/main/docs/mediciones.md) describe earlier releases and do not establish performance of this branch.

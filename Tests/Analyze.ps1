@@ -6,7 +6,7 @@ param(
 )
 $ErrorActionPreference='Stop'
 $data = @(Import-Csv $Csv | Where-Object {[double]$_.TimeInSeconds -ge $From -and [double]$_.TimeInSeconds -lt $Until})
-if (!$data.Count) {throw 'Empty time range. Supply PresentMon --v1_metrics output.'}
+if (!$data.Count) {throw 'No samples found. Check the time range and the TimeInSeconds column.'}
 foreach ($stream in ($data | Group-Object ProcessID,SwapChainAddress)) {
     $rows = $stream.Group
     foreach ($metric in 'msBetweenPresents','msBetweenDisplayChange') {

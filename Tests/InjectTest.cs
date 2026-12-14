@@ -44,7 +44,7 @@ internal static class InjectTest
     }
 
     // Acceptance run on a real game: free → 60 → 30 → 40 → stop → 60 → app gone.
-    // Prints the QPC of each change so an independent PresentMon capture can be split.
+    // Prints the QPC of each change so an independent frame capture can be split.
     internal static int Game(int pid,int seconds)
     {
         try

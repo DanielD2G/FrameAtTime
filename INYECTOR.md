@@ -2,7 +2,7 @@
 
 **Implementado para Direct3D 11 y 12 en Windows x64.** Las pruebas `inject` e `inject12` usan la escena propia sin integración y comprueban los cambios de límite y la recuperación al detenerlo.
 
-En una sesión de **Dragon Sword: Awakening**, PresentMon registró 780 intervalos en 26 segundos con el límite en 30 FPS. La media en pantalla fue 30,0002 FPS y no hubo descartes. El error absoluto p99 fue de 0,065 ms entre llamadas a Present y de 2,305 ms entre cambios en pantalla. El proceso ya tenía cargada una DLL de pruebas. Falta repetir desde un arranque limpio con la versión instalada.
+En una sesión de **Dragon Sword: Awakening**, una captura externa registró 780 intervalos en 26 segundos con el límite en 30 FPS. La media en pantalla fue 30,0002 FPS y no hubo descartes. El error absoluto p99 fue de 0,065 ms entre llamadas a Present y de 2,305 ms entre cambios en pantalla. El proceso ya tenía cargada una DLL de pruebas. Falta repetir desde un arranque limpio con la versión instalada.
 
 ## Punto de partida
 
@@ -15,7 +15,7 @@ Hay dos resultados distintos que demostrar. El primero es que el juego seleccion
 - [ ] Elegir un juego offline sin anticheat que ya esté abierto, escribir 60 y pulsar **Aplicar**. Todo debe funcionar con la instalación normal de Frame At Time, sin ReShade, archivos en la carpeta del juego ni reinicios.
 - [ ] Usar únicamente la DLL de Frame At Time incluida con la aplicación. Queda fuera de alcance cargar DLL arbitrarias.
 - [ ] Cambiar los FPS durante la partida. El cambio debe afectar solo al juego elegido, incluso con otra aplicación 3D abierta.
-- [ ] Ver **Aplicado** y el indicador verde cuando el juego confirme el límite. El HUD debe mostrar por separado el objetivo y los FPS medidos, incluso si el equipo rinde por debajo del objetivo.
+- [ ] Ver que **Aplicar** cambia a **Detener** y que el indicador se pone verde cuando el juego confirma el límite. El HUD debe mostrar por separado el objetivo y los FPS medidos, incluso si el equipo rinde por debajo del objetivo.
 - [ ] Poder detener el límite, volver a activarlo y cerrar Frame At Time por completo sin interrumpir el juego. Minimizar a la bandeja debe conservar la sesión.
 - [ ] Si la sesión es incompatible, está protegida o pierde la conexión, ver el motivo y poder seguir jugando sin un límite residual.
 
@@ -34,6 +34,6 @@ Elegí una escena jugable que supere los 60 FPS de forma sostenida. Anotá los l
 | Pulsar **Detener** | Recuperar el rendimiento inicial sin reiniciar |
 | Repetir el límite y salir desde la bandeja | Recuperar el rendimiento y seguir jugando |
 
-Medí el proceso del juego con PresentMon, independientemente del HUD. Como prueba inicial, usá 30 segundos por tramo y registrá también cuánto tardó cada cambio. Calculá el error absoluto de cada intervalo como `|intervalo medido en ms − 1000 / FPS objetivo|`. Anotá su percentil 99, el peor error y los cuadros descartados. Separá los tiempos de presentación del juego de los tiempos en pantalla.
+Medí el proceso del juego con una herramienta independiente del HUD. Como prueba inicial, usá 30 segundos por tramo y registrá también cuánto tardó cada cambio. Calculá el error absoluto de cada intervalo como `|intervalo medido en ms − 1000 / FPS objetivo|`. Anotá su percentil 99, el peor error y los cuadros descartados. Separá los tiempos de presentación del juego de los tiempos en pantalla.
 
 **Validación parcial.** Queda demostrar la secuencia completa en el juego comercial, incluida la recuperación al salir. Un promedio de 60 FPS puede ocultar cuadros irregulares.

@@ -7,7 +7,7 @@ $pm=@(Import-Csv -LiteralPath "$Prefix-pm.csv")
 $out=@(Import-Csv -LiteralPath "$Prefix-output.csv")
 $panel=@(Import-Csv -LiteralPath "$Prefix-panel.csv")
 if ($pm.Count -lt 2 -or $out.Count -lt 2 -or $panel.Count -lt 2) { throw 'Incomplete traces' }
-if (@($pm | Group-Object ProcessID,SwapChainAddress).Count -ne 1) { throw 'Multiple PresentMon streams' }
+if (@($pm | Group-Object ProcessID,SwapChainAddress).Count -ne 1) { throw 'Multiple processes or swap chains in the event trace' }
 $qpc=if ($out[0].qpc_hz) { [long]$out[0].qpc_hz } else { 10000000L }
 if ($qpc -ne 10000000L) { throw 'Verify the units of NVAPI timestamps on this system before comparing.' }
 if ($Relative) {
@@ -16,7 +16,7 @@ if ($Relative) {
     $calls=@($out | ForEach-Object { [long]([double]$_.time_s*$qpc) })
     $events=@($pm | ForEach-Object { [long](([double]$_.TimeInSeconds-$offset)*$qpc) })
 } else {
-    if (!$out[0].present_qpc -or !$pm[0].QPCTime) { throw 'Expected WGC present_qpc and PresentMon --qpc_time' }
+    if (!$out[0].present_qpc -or !$pm[0].QPCTime) { throw 'Expected present_qpc in the output and QPCTime in the event trace' }
     $calls=@($out | ForEach-Object { [long]$_.present_qpc })
     $events=@($pm | ForEach-Object { [long]$_.QPCTime })
 }
@@ -39,7 +39,7 @@ $records=@(for ($i=0; $i -lt $pm.Count; $i++) {
     $delta=[math]::Abs($t-$calls[$pos])
     $peak=[math]::Max([long]$peak,[long]$delta)
     if ($delta -gt $qpc/4000 -or $pos -le $last -or $pm[$i].SyncInterval -ne $out[$pos].refreshes) {
-        throw "Ambiguous alignment at PresentMon event $i (offset $delta ticks)."
+        throw "Ambiguous alignment at presentation event $i (offset $delta ticks)."
     }
     if ($last -ge 0 -and $pos -gt $last+1) {
         $count=$pos-$last
@@ -92,7 +92,7 @@ $records=@(for ($i=0; $i -lt $pm.Count; $i++) {
         [pscustomobject]@{
             EndSeconds=[math]::Round([double]$out[$pos].time_s,7)
             Target=$out[$pos].fps
-            PresentMonDisplayMs=[double]$pm[$i].msBetweenDisplayChange
+            EventDisplayMs=[double]$pm[$i].msBetweenDisplayChange
             AbsentRows=$count-1
             Intervals=$count
             ConfirmedPairs=$pairs
@@ -106,5 +106,5 @@ $records=@(for ($i=0; $i -lt $pm.Count; $i++) {
     $last=$pos
 })
 if ($last -ne $out.Count-1 -or $pm.Count+$missing -ne $out.Count) { throw 'Partial coverage of output trace' }
-Write-Verbose ("Matched {0} calls, {1} absent from PresentMon, largest matching error {2:N1} us" -f $pm.Count,$missing,($peak*1e6/$qpc))
+Write-Verbose ("Matched {0} calls, {1} absent from the event trace, largest matching error {2:N1} us" -f $pm.Count,$missing,($peak*1e6/$qpc))
 $records

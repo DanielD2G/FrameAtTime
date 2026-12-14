@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -12,9 +11,7 @@ public partial class MainWindow
     readonly GameHistory? library;
     RunSummary? summary;
     long checkpoint;
-    internal bool Idle => mode==Mode.Idle && child==null && trace==null;
-    bool HistoryAvailable => mode is Mode.Output or Mode.Tracking or Mode.Waiting;
-
+    internal bool Idle => mode==Mode.Idle;
     void ConnectHome()
     {
         Home.GameChanged+=SelectControls;
@@ -33,7 +30,7 @@ public partial class MainWindow
         var menu=Popup(sender);
         menu.MinWidth=275;
         Item(menu,"Buscar archivo .exe…",()=>{
-            if(FilePicker.Pick(this,".exe") is [var path]) Register(path,0);
+            if(FilePicker.Pick(this) is { } path) Register(path,0);
         },"Folder");
         void Register(string file,int id)
         {
@@ -64,14 +61,11 @@ public partial class MainWindow
 
     void GameOptions(ContextMenu menu,SavedGame game)
     {
-        Item(menu,"Medir FPS sin limitar",MeasureGame,"Pulse","PresentMon");
-        Item(menu,"Límite de FPS en NVIDIA…",()=>SelectProfile(game.Path,Running(game.Path).FirstOrDefault()),"Sliders");
         Item(menu,"Quitar juego…",()=>{
-            if(!Prompt.Confirm(this,"Quitar juego",$"¿Quitar {game.Name} y su historial? Se conservan los perfiles.","Quitar")) return;
+            if(!Prompt.Confirm(this,"Quitar juego",$"¿Quitar {game.Name} y su historial?","Quitar")) return;
             try { library?.Save(game.Path,forget:true); presets.Remove(game.Path); autoCaps.Remove(game.Path); ShowHome(); }
             catch(Exception ex){ Error(ex); }
         },"Trash");
-        menu.Items.Add(new Separator());
     }
 
     static List<int> Running(string path)
@@ -91,55 +85,6 @@ public partial class MainWindow
             }
         }
         return list;
-    }
-
-    void MeasureGame()
-    {
-        if(Home.Selected is not { } game) return;
-        var ids=Running(game.Path);
-        if(ids.Count==0) { Notice.Text="Abrí el juego antes de medir."; return; }
-        void Track(int id)
-        {
-            Stop();
-            mode=Mode.Tracking;
-            processId=id;
-            exe=game.Path;
-            Plot.Target=0;
-            Status.Text= "Midiendo "+Path.GetFileName(exe);
-            Status.ToolTip=exe;
-            MonitorGame(false);
-            if(trace==null) EndOutput("Medición cancelada o no disponible");
-        }
-        if(ids.Count==1) { Track(ids[0]); return; }
-        var m=Popup(MeterOptions);
-        foreach(int id in ids) Item(m,$"{game.Name} · {id}",()=>Track(id));
-        m.IsOpen=true;
-    }
-
-    static double GameRefresh(int pid)
-    {
-        try {
-            using var p=Process.GetProcessById(pid);
-            return p.MainWindowHandle==0 ? 0 : Displays.ForWindow(p.MainWindowHandle).Hertz;
-        }
-        catch(Exception) { return 0; }
-    }
-
-    async void ImportHistory()
-    {
-        if(Home.Selected is not { } game || library==null) return;
-        var files=FilePicker.Pick(this,".csv",true);
-        if(files.Length==0) return;
-        try
-        {
-            double hz=Displays.ForWindow(hwnd).Hertz;
-            Notice.Text="Leyendo tiempos de cuadro…";
-            var runs=await Task.Run(()=>files.Select(file=>RunSummary.Import(game.Path,file,hz)).ToArray());
-            foreach(var run in runs) library.Save(game.Path,run);
-            ShowHome(game.Path);
-            Notice.Text=$"{runs.Length} sesiones importadas a {hz:0.##} Hz.";
-        }
-        catch(Exception ex) { Notice.Text=ex.Message; }
     }
 
     void Remember(string path,GameRun? run=null)
@@ -168,18 +113,12 @@ public partial class MainWindow
     }
     void HomeClick(object sender,RoutedEventArgs e)
     {
-        if(HistoryAvailable && Home.Visibility==Visibility.Visible) ShowMeter();
+        if(!Idle && Home.Visibility==Visibility.Visible) ShowMeter();
         else ShowHome();
     }
 
     internal void ShowHome(string? focus=null)
     {
-        if(!Idle && !HistoryAvailable)
-        {
-            Stop();
-            Hud.Hide();
-            mode=Mode.Idle;
-        }
         if(Idle && !Watching) timer.Stop();
         Meter.Visibility=Visibility.Collapsed;
         Home.Visibility=Visibility.Visible;
@@ -190,7 +129,7 @@ public partial class MainWindow
             retryAt=0;
             registered.Clear();
             foreach(var game in games) registered.Add(game.Path);
-            if(HistoryAvailable) focus=exe;
+            if(!Idle) focus=exe;
             else if(focus==null && Home.Selected==null)
                 focus=games.FirstOrDefault(g=>Running(g.Path).Count>0)?.Path;
             Home.LoadGames(games,library?.Bytes??0,focus);
@@ -199,11 +138,6 @@ public partial class MainWindow
         if(updates?.Pending==true) Notice.Text="Actualización lista en la bandeja.";
     }
 
-    void OpenMeter()
-    {
-        if(mode==Mode.Idle || mode==Mode.Clock && child==null) Start(Mode.Clock);
-        else ShowMeter();
-    }
     void ShowMeter()
     {
         timer.Start();

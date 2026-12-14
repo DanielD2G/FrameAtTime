@@ -54,21 +54,23 @@ public partial class MainWindow
     }
     void RefreshHud()
     {
-        bool enabled=Watching?Hud.IsVisible:PreviewAvailable || mode==Mode.Waiting ? meterEnabled :
+        bool enabled=Watching?Hud.IsVisible:Idle || mode==Mode.Waiting ? meterEnabled :
             quickWindow!=0?!quickHidden:Hud.IsVisible;
         MarkTool(HudButton,enabled);
         string action=enabled?"Ocultar":"Mostrar";
         HudButton.ToolTip=action+" los FPS durante el juego"+(HasShortcut?"   ·   Ctrl + Alt + F":"");
     }
+    bool HasLimitChanges => mode==Mode.Output && (draftAuto!=automatic ||
+        !TryReadTarget(out int rate) || rate!=limitCeiling);
+
     void RefreshApply()
     {
-        bool applied=mode==Mode.Output && draftAuto==automatic &&
-            int.TryParse(Target.Text,out int rate) && rate==limitCeiling;
-        ApplyButton.IsEnabled=!applied && mode is not (Mode.Replay or Mode.Waiting) && (!Idle || Home.Selected!=null);
-        ApplyButton.Content=applied?(confirmed?"Aplicado":"Iniciando"):mode==Mode.Profile?"Guardar":mode==Mode.Waiting?"En espera":"Aplicar";
-        ApplyButton.Style=(Style)FindResource(applied && confirmed?"Applied":"Primary");
-        ApplyButton.ToolTip=mode==Mode.Profile?"Guardar el perfil y reiniciar el juego para aplicarlo":
-            applied?"Editá los FPS o cambiá de modo para aplicar otro límite":
+        bool stop=mode==Mode.Output && !HasLimitChanges;
+        bool waiting=mode==Mode.Waiting;
+        ApplyButton.IsEnabled=!Idle || Home.Selected!=null;
+        ApplyButton.Content=waiting?"Cancelar":stop?"Detener":"Aplicar";
+        ApplyButton.Style=(Style)FindResource(stop || waiting?"StopAction":"Primary");
+        ApplyButton.ToolTip=waiting?"Cancelar la espera":stop?"Detener el límite":
             Idle && Home.Selected==null?"Primero elegí un juego":"Aplicar el límite · Enter";
     }
     void PickAuto(object sender,RoutedEventArgs e) => PickMode(true);
@@ -98,34 +100,27 @@ public partial class MainWindow
         bool waiting=mode==Mode.Waiting;
         bool first=Idle && Home.Selected==null;
         bool history=Home.Visibility==Visibility.Visible;
-        bool profile=mode==Mode.Profile;
-        bool canSetMode=Idle || waiting || mode==Mode.Tracking || output;
-        ReturnHome.Visibility=VisibleIf(HistoryAvailable || profile && trace==null && panel==null);
-        ReturnHome.Content=HistoryAvailable?(history?"Ver en vivo":"Historial"):"‹  Volver";
-        ReturnHome.ToolTip=HistoryAvailable?"Alternar entre el historial y el gráfico en vivo":"Cerrar esta vista y volver al inicio";
+        ReturnHome.Visibility=VisibleIf(!Idle);
+        ReturnHome.Content=history?"Ver en vivo":"Historial";
+        ReturnHome.ToolTip="Alternar entre el historial y el gráfico en vivo";
         GamePicker.Visibility=VisibleIf(Idle && !first);
         Status.Visibility=VisibleIf(!Idle || first);
         if(first) { Status.Text="Sin juego seleccionado"; Status.ToolTip=null; }
-        AutoButton.Visibility=VisibleIf(!Idle && (!profile || trace!=null || panel!=null));
-        SessionState.Visibility=VisibleIf(Idle || output || waiting || mode==Mode.Tracking);
         Indicator.Fill=StateLabel.Foreground=(Brush)FindResource(output && confirmed?"ActiveSignal":"Muted");
         StateLabel.ToolTip=null;
-        StateLabel.Text=output?$"Fijo · {fps} FPS":waiting?"Esperando juego":mode==Mode.Tracking?"Midiendo":"Sin límite";
+        StateLabel.Text=output?$"Fijo · {fps} FPS":waiting?"Esperando juego":"Sin límite";
         if(output && !confirmed) StateLabel.Text="Conectando";
         else if(output && automatic) ShowAuto();
         HudButton.IsEnabled=!waiting;
         RefreshHud();
-        RateControls.Visibility=VisibleIf(mode!=Mode.Replay);
-        Modes.Visibility=VisibleIf(canSetMode);
         Modes.IsEnabled=Target.IsEnabled=!waiting && !first;
         MarkTool(AutoMode,draftAuto);
         MarkTool(FixedMode,!draftAuto);
-        Target.ToolTip=draftAuto && canSetMode?"Máximo de FPS para Auto":"FPS objetivo";
+        Target.ToolTip=draftAuto?"Máximo de FPS para Auto":"FPS objetivo";
         RefreshApply();
         InputRate.Text="";
         Home.Guide(draftAuto,history && !Idle);
-        Notice.Text=profile?"Reiniciá el juego después de guardar.":
-            canSetMode && !waiting?(draftAuto?"Auto ajusta hasta el máximo elegido.":"Fijo mantiene los FPS elegidos."):"";
+        Notice.Text=draftAuto?"Auto ajusta hasta el máximo elegido.":"Fijo mantiene los FPS elegidos.";
         if(waiting) Notice.Text="Podés cerrar a la bandeja.";
         if(output) ShowLimitHint();
         if(first) Notice.Text=meterEnabled?"El HUD aparece al abrir el juego.":"Activá HUD para ver los FPS al jugar.";
@@ -133,19 +128,19 @@ public partial class MainWindow
 
     void ShowLimitHint()
     {
-        Notice.Text=ApplyButton.IsEnabled?"Pulsá Aplicar para confirmar los cambios.":
+        Notice.Text=HasLimitChanges?"Pulsá Aplicar para confirmar los cambios o Esc para descartarlos.":
             automatic?$"Auto · máximo {limitCeiling} FPS":"Límite fijo dentro del juego";
     }
 
     void ToggleHudClick(object sender,RoutedEventArgs e)
     {
-        if(PreviewAvailable) SetMeter(!meterEnabled);
+        if(Idle) SetMeter(!meterEnabled);
         else if(quickWindow!=0)
         {
             quickHidden=!quickHidden;
             WatchGame();
         }
         else ToggleOverlay();
-        if(PreviewAvailable) RefreshControls(); else RefreshHud();
+        if(Idle) RefreshControls(); else RefreshHud();
     }
 }

@@ -1,7 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
-using System.Windows;
 using System.Collections.Generic;
 
 namespace FrameAtTime;
@@ -26,18 +25,8 @@ public partial class MainWindow
     {
         if(!Idle || Home.Selected?.Path.Equals(path,StringComparison.OrdinalIgnoreCase)!=true) return presets.GetValueOrDefault(path,(0,true));
         if(draftAuto && !customCap) return (0,true);
-        return (int.TryParse(Target.Text,out int rate) && rate is >=20 and <=1000?rate:0,draftAuto);
+        return (TryReadTarget(out int rate)?rate:0,draftAuto);
     }
-
-    void AutoState(bool active,bool waiting=false)
-    {
-        automatic=active;
-        if(waiting) draftAuto=active;
-        AutoLabel.Text=waiting?"Cancelar":"Detener";
-        AutoButton.ToolTip=waiting?"Cancelar la espera":"Finalizar la sesión";
-    }
-
-    void AutoClick(object sender,RoutedEventArgs e) => EndOutput("Sesión finalizada");
 
     void ChangeLimit(int rate,bool adaptive)
     {
@@ -52,7 +41,7 @@ public partial class MainWindow
         lastSample=Environment.TickCount64;
         limitCeiling=fps=rate;
         Target.Text=rate.ToString();
-        AutoState(adaptive);
+        automatic=adaptive;
         Plot.MarkChange(rate);
         Hud.ChangeRate(rate);
         RememberLimit(rate,adaptive);
@@ -87,17 +76,15 @@ public partial class MainWindow
     {
         Stop();
         mode=Mode.Waiting;
-        waitingAuto=auto;
+        draftAuto=waitingAuto=auto;
         limitCeiling=cap;
         Remember(path);
         exe=Path.GetFullPath(path);
         candidate=default;
         nextLookup=0;
         connectionDeadline=0;
-        AutoState(auto,true);
         ShowMeter();
         Hud.Hide();
-        Target.IsEnabled=ApplyButton.IsEnabled=false;
         Target.Text=cap>0?cap.ToString():"Hz";
         Status.Text=Path.GetFileName(path);
         Status.ToolTip=exe;

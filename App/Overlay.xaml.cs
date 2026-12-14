@@ -20,10 +20,7 @@ public partial class Overlay : Window
     internal static extern bool UnregisterHotKey(nint hwnd, int id);
 
     readonly Queue<double> window = new();
-    readonly Queue<double> submitted=new();
-    int drops, frames;
-    double peakError;
-    bool external;
+    int frames;
     internal int Frames => frames;
     internal const double CompactHeight=202;
     public Overlay()
@@ -40,12 +37,10 @@ public partial class Overlay : Window
         // WS_EX_TRANSPARENT, NOACTIVATE and TOOLWINDOW. Never take game input.
         SetStyle(hwnd,-20, GetStyle(hwnd,-20) | 0x080000A0);
     }
-    internal void Reset(string name,int target,bool game)
+    internal void Reset(string name,int target)
     {
-        external = game;
         Rate.Foreground=Brushes.White;
-        frames = drops = 0;
-        peakError = 0;
+        frames = 0;
         SourceLabel.Text = name;
         Plot.Target = target;
         LimitLabel.Text=target>0?$"Objetivo {target} FPS":"Sin límite";
@@ -56,74 +51,40 @@ public partial class Overlay : Window
         Plot.Reset(message);
         SourceLabel.Foreground = Brushes.Silver;
         window.Clear();
-        submitted.Clear();
         DataSource.Text=message;
         Rate.Text = "— FPS";
         Timing.Text = "— ms";
         Detail.Text = Plot.Target > 0 ? $"Objetivo {Plot.Target} FPS" : "Sin límite";
     }
-    internal void ChangeRate(int fps,bool force=false)
+    internal void ChangeRate(int fps)
     {
         window.Clear();
-        submitted.Clear();
         LimitLabel.Text=$"Objetivo {fps} FPS";
-        peakError = 0;
-        Plot.MarkChange(fps,force);
+        Plot.MarkChange(fps);
     }
     internal void Add(Sample sample)
     {
         ++frames;
-        if(external && sample.Ms>0 && double.IsFinite(sample.Ms))
-        {
-            submitted.Enqueue(sample.Ms);
-            if(submitted.Count>60) submitted.Dequeue();
-        }
-        if (sample.Dropped == true) ++drops;
-        if(external)
-        {
-            bool wasFallback=Plot.Submissions;
-            Plot.AddExternal(sample);
-            if(Plot.Submissions!=wasFallback) window.Clear();
-            if(!sample.Shown.HasValue) return;
-        }
-        else
-        {
-            if(sample.Fault || sample.Dropped==true) Plot.Fault();
-            Plot.Add(sample.Shown??sample.Ms);
-        }
-        var interval = sample.Shown ?? sample.Ms;
-        if (Plot.Target > 0) peakError = Math.Max(peakError,Math.Abs(interval-1000.0/Plot.Target));
-        window.Enqueue(interval);
+        if(sample.Fault) Plot.Fault();
+        Plot.Add(sample.Ms);
+        window.Enqueue(sample.Ms);
         if (window.Count > 180) window.Dequeue();
     }
     internal void UpdateStats()
     {
-        if (IsVisible) RenderStats();
-    }
-    internal void RenderStats()
-    {
+        if (!IsVisible) return;
         Rate.Foreground = Plot.Limiting ? (Brush)FindResource("ActiveSignal") : Brushes.White;
         SourceLabel.Foreground = Plot.Highlighted ? (Brush)FindResource("ActiveSignal") : Brushes.Silver;
-        bool fallback=external && (window.Count==0 || Plot.Submissions);
-        var intervals=fallback?submitted:window;
-        if(intervals.Count==0) return;
-        DataSource.Text=fallback?"Envíos · sin datos de pantalla":external?"Pantalla · medido":"Medido";
-        double ms = intervals.TakeLast(30).Average();
-        var sorted = intervals.ToArray();
+        if(window.Count==0) return;
+        DataSource.Text="Medido";
+        double ms = window.TakeLast(30).Average();
+        var sorted = window.ToArray();
         Array.Sort(sorted);
         double p99 = sorted[(int)Math.Ceiling(.99*sorted.Length)-1];
         Rate.Text = FormattableString.Invariant($"{1000/ms:0.0} FPS");
         Timing.Text = FormattableString.Invariant($"{ms:0.00} ms");
-        string tail = external ? $"{drops} descartados" : $"{frames:N0} muestras";
+        string tail = $"{frames:N0} muestras";
         Detail.Text = FormattableString.Invariant($"p99 {p99:0.00} ms   ·   {tail}") + (Plot.Target > 0 ? $"   ·   objetivo {Plot.Target}" : "");
         Plot.InvalidateVisual();
-    }
-    internal void UpdatePanel(PanelTrace trace)
-    {
-        UpdateStats();
-        if (window.Count == 0 || !IsVisible) return;
-        var max = Plot.Target > 0 ? peakError : window.Max();
-        var misses = trace.ExpectedRefreshes > 0 ? $"   ·   {trace.OffCadence} off" : "";
-        Detail.Text = FormattableString.Invariant($"{(Plot.Target > 0 ? "Peak error" : "Max")} {max:0.0000} ms{misses}   ·   {trace.Gaps} gaps");
     }
 }
