@@ -454,6 +454,16 @@ static class UiTest
                             win.StartOutput(path,plain.Id,60);
                             await Task.Delay(1400);
                             Assert(win.Plot.Limiting && win.Hud.Plot.Limiting && win.Plot.Mean is >15 and <18);
+                            Click(win.MeterOptions);
+                            await Task.Delay(100);
+                            var low=opened!.Items.OfType<MenuItem>().Single(i=>Equals(i.Header,"Baja latencia"));
+                            Assert(low.IsCheckable && !low.IsChecked);
+                            opened.IsOpen=false;
+                            low.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                            await Task.Delay(350);
+                            Assert(win.Stats.ToolTip?.ToString()?.Contains("Espera tras Present")==true);
+                            low.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                            Assert(win.Stats.ToolTip?.ToString()?.Contains("Espera tras Present")==false);
                             Click(win.ApplyButton);
                             Assert(win.Idle && !win.Plot.Limiting && !win.Hud.Plot.Limiting);
                             await plain.WaitForExitAsync();
@@ -540,9 +550,32 @@ static class UiTest
                         await Task.Delay(120);
                     }
                     Assert(win.Home.IsVisible && win.Idle);
-                    await CheckMenu("empty-menu","Cómo funciona");
+                    await CheckMenu("empty-menu","Baja latencia","Cómo funciona");
+                    async Task PickSetting(string name)
+                    {
+                        Click(win.MeterOptions);
+                        await Task.Delay(120);
+                        var choice=opened!.Items.OfType<MenuItem>().Single(i=>Equals(i.Header,name));
+                        opened.IsOpen=false;
+                        choice.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                        await Task.Delay(120);
+                    }
+                    await PickSetting("Baja latencia");
+                    await CheckMenu("latency-enabled","Baja latencia","Avanzado…","Cómo funciona");
+                    await PickSetting("Avanzado…");
+                    var features=opened!.Items.OfType<MenuItem>().Where(i=>i.IsCheckable).ToArray();
+                    Assert(features.Length==4 && features.All(i=>i.IsChecked));
+                    Capture("latency-advanced",opened);
+                    features[2].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                    opened.IsOpen=false;
+                    await PickSetting("Baja latencia");
+                    await PickSetting("Baja latencia");
+                    await PickSetting("Avanzado…");
+                    Assert(opened!.Items.OfType<MenuItem>().Single(i=>i.IsCheckable && !i.IsChecked).Header.Equals(features[2].Header));
+                    opened.IsOpen=false;
+                    await PickSetting("Baja latencia");
                     win.Home.LoadGames(new(){new SavedGame(testGame,"Probe",new())},0);
-                    await CheckMenu("game-menu","Quitar juego…","Cómo funciona");
+                    await CheckMenu("game-menu","Quitar juego…","Baja latencia","Cómo funciona");
                     Assert(win.ApplyButton.IsEnabled && Equals(win.ApplyButton.Content,"Aplicar"));
                     CheckOpaque(win,Capture("game-ready"));
                     Click(win.Pin);
@@ -561,7 +594,7 @@ static class UiTest
                         await Task.Delay(2400);
                         Assert(win.Plot.Mean is double mean && Math.Abs(mean-1000d/start)<1);
                         Assert(win.Hud.IsVisible && win.Hud.Frames>30);
-                        await CheckMenu("live-menu","Mostrar HUD al abrir un juego","Cómo funciona");
+                        await CheckMenu("live-menu","Mostrar HUD al abrir un juego","Baja latencia","Cómo funciona");
                         if(shared) Assert(!win.HasShortcut && win.Hud.Shortcut.Text=="HUD");
                         else Assert(win.HasShortcut);
                         CheckGlass(win.Hud,"hud",Capture("overlay",win.Hud));
