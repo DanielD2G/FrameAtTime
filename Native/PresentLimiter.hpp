@@ -9,16 +9,24 @@
 using namespace frame_at_time;
 
 // One producer per game window. No game pointers or executable data cross this boundary.
-// The desktop can only set an integer limit (negative = Auto) and renew its lease.
+// The desktop writes a limit, lease and a bounded timing policy. The original
+// 12304-byte prefix is unchanged for older controllers and renderers.
 struct Reading {
     LONG sequence, rate;
     Tick elapsed, work;
 };
+struct Completion {
+    LONG sequence, apiUs, advanceUs, guardUs;
+};
 struct Channel {
     LONG version, command, heartbeat, written;
     Reading samples[512];
+    LONG timingVersion, settings, completed, latencyVersion;
+    Completion timings[512];
+    LONG postWaitUs[512];
 };
-static_assert(sizeof(Channel)==16+512*24);
+static_assert(offsetof(Channel,timingVersion)==12304 && offsetof(Channel,postWaitUs)==20512
+    && sizeof(Channel)==22560);
 
 struct Stream {
     HANDLE mapping=nullptr;
@@ -28,6 +36,13 @@ struct Stream {
     Tick last=0, cost=0, duration=0;
     unsigned frames=0, missed=0;
     LONG previous=0;
+    LONG policy=0;
+    int active=0;
+    Tick advance=0, pending=0;
+    static constexpr LONG lowLatency=1<<23;
+    Tick resumed=0, postWait=0;
+    FrameBudget budget;
+    PresentPattern pattern;
     AutoRate autoRate{{0,1}};
 
     explicit Stream(HWND window) noexcept {
@@ -38,7 +53,11 @@ struct Stream {
         mapping=CreateFileMappingW(INVALID_HANDLE_VALUE,nullptr,PAGE_READWRITE,0,sizeof(Channel),name);
         if(!mapping || GetLastError()==ERROR_ALREADY_EXISTS) return;
         channel=static_cast<Channel *>(MapViewOfFile(mapping,FILE_MAP_WRITE,0,0,sizeof(Channel)));
-        if(channel) InterlockedExchange(&channel->version,1);
+        if(channel) {
+            channel->timingVersion=1;
+            channel->latencyVersion=1;
+            InterlockedExchange(&channel->version,1);
+        }
     }
     ~Stream() {
         if(channel) {
@@ -49,13 +68,22 @@ struct Stream {
     }
     void present() noexcept {
         if(!channel) return;
+        if(pending) { pattern.reset(); pending=0; }
         LONG cmd=InterlockedCompareExchange(&channel->command,0,0);
         const DWORD beat=static_cast<DWORD>(InterlockedCompareExchange(&channel->heartbeat,0,0));
         if(GetTickCount()-beat>2000 || cmd < -1000 || cmd > 1000 || (cmd>-20 && cmd<20)) cmd=0;
+        LONG settings=cmd?InterlockedCompareExchange(&channel->settings,0,0):0;
+        // Bits 0..2 select adaptive wait, prediction, ASM. Bits 3..22 hold
+        // fixed refresh in millihertz. Bit 23 enables the split wait.
+        if(settings<0 || ((settings&~lowLatency)>>3)>1000000) settings=0;
         const auto before=now();
-        const Tick work=(std::max)(Tick{1},before-last); // Previous Present, simulation and rendering. Excludes our own wait.
-        if(cmd!=previous || !last || work>hz/2) {
+        // Auto counts the actual Present cost and game work, excluding both waits.
+        const Tick work=(std::max)(Tick{1},before-last-postWait);
+        postWait=0;
+        if(cmd!=previous || settings!=policy || !last || work>hz/2) {
             previous=cmd;
+            policy=settings;
+            pattern.reset();
             duration=cost=frames=missed=0;
             autoRate=AutoRate({static_cast<unsigned>(cmd<0?-cmd:0),1});
             last=0;
@@ -71,7 +99,14 @@ struct Stream {
             }
         }
         const int target=cmd<0 ? autoRate.target() : cmd;
-        if(target) pacer.wait(target,Session::OfflineOptIn);
+        if(!last || target!=active || (target && work>hz/target*2)) {
+            pattern.reset();
+            budget={};
+        } else if(resumed) budget.observe(before-resumed);
+        resumed=0;
+        active=target;
+        advance=(policy&2)?pattern.advance(hz,target):0;
+        if(target) pacer.wait(target,Session::OfflineOptIn,advance,(policy&~lowLatency)>>3,(policy&1)!=0,(policy&4)!=0);
         const auto stamp=now();
         if(last) {
             if(cmd<0) duration+=stamp-last;
@@ -85,5 +120,30 @@ struct Stream {
             InterlockedExchange(&channel->written,seq);
         }
         last=stamp;
+        if(target) pending=stamp;
+    }
+    void completed(bool success) noexcept {
+        if(!pending) return;
+        const Tick elapsed=now()-pending;
+        pending=0;
+        if(!success || elapsed<0 || elapsed>hz) { pattern.reset(); budget={}; return; }
+        if(policy&2) pattern.record(elapsed,hz,active,advance);
+        if(policy&lowLatency) {
+            // First collect one complete game frame. A stop or policy change
+            // during Present should not start another sleep on the old budget.
+            if(budget.next && InterlockedCompareExchange(&channel->command,0,0)==previous
+                && InterlockedCompareExchange(&channel->settings,0,0)==policy)
+                postWait=pacer.sleepBeforeFrame(budget.reserve(hz));
+            resumed=now();
+        }
+        const LONG seq=static_cast<LONG>(static_cast<DWORD>(InterlockedCompareExchange(&channel->completed,0,0))+1u);
+        auto &slot=channel->timings[static_cast<unsigned>(seq)&511];
+        InterlockedExchange(&slot.sequence,0);
+        channel->postWaitUs[static_cast<unsigned>(seq)&511]=static_cast<LONG>(postWait*1000000/hz);
+        slot.apiUs=static_cast<LONG>(elapsed*1000000/hz);
+        slot.advanceUs=static_cast<LONG>(advance*1000000/hz);
+        slot.guardUs=static_cast<LONG>(pacer.guard()*1000000/hz);
+        InterlockedExchange(&slot.sequence,seq);
+        InterlockedExchange(&channel->completed,seq);
     }
 };

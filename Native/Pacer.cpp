@@ -7,6 +7,9 @@ __declspec(dllexport) Stream *FrameAtTimeCreate(HWND window) {
     return stream;
 }
 __declspec(dllexport) void FrameAtTimePresent(Stream *stream) { if(stream) stream->present(); }
+__declspec(dllexport) void FrameAtTimePresented(Stream *stream,HRESULT result) {
+    if(stream) stream->completed(result==S_OK);
+}
 __declspec(dllexport) void FrameAtTimeDestroy(Stream *stream) { delete stream; }
 // Thread entry used by FrameAtTime.exe after loading this DLL into the chosen game.
 __declspec(dllexport) DWORD WINAPI FrameAtTimeAttach(void *window) {
