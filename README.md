@@ -1,148 +1,83 @@
-<p align="center">
-  <img src="docs/FrameAtTime.svg" width="82" alt="">
-</p>
-<h1 align="center">Frame At Time</h1>
-<p align="center">
-  Frame pacing, adaptive output and a live frametime graph for Windows.
-</p>
-<p align="center">
-  <a href="https://github.com/DanielD2G/FrameAtTime/releases/latest/download/FrameAtTime-Setup.exe"><strong>Download Windows installer (.exe)</strong></a> ·
-  <a href="README.es.md"><strong>Español</strong></a> ·
-  <a href="#build-and-run">Build and run</a> ·
-  <a href="#auto-fps">Auto FPS</a> ·
-  <a href="docs/mediciones.md">Benchmarks</a> ·
-  <a href="LICENSE">MIT license</a>
-</p>
+# <img src="docs/FrameAtTime.svg" alt="" width="40" align="absmiddle"> Frame At Time
 
-[![Windows CI and releases](https://github.com/DanielD2G/FrameAtTime/actions/workflows/windows.yml/badge.svg?branch=main)](https://github.com/DanielD2G/FrameAtTime/actions/workflows/windows.yml)
+[Español](README.es.md) · [Released version 0.7.0 guide](https://github.com/DanielD2G/FrameAtTime/blob/v0.7.0/README.md) · [MIT license](LICENSE)
 
-Two runs can average 60 FPS and feel different. At 60 FPS, each frame should last about **16.67 ms**. Frame At Time shows how far individual frames stray from that target and lets you try different ways of pacing them.
+## Direct frame pacing in development
 
-| 60 FPS · Uneven frame delivery | 60 FPS · Steady frame delivery |
-| :---: | :---: |
-| ![Gray graph with varying frame intervals](docs/gray.png) | ![Green graph with consistent frame intervals](docs/green.png) |
+Frame At Time is an open-source frame limiter for Windows x64. The goal is to change the frame rate of a running game from a single window and see the effect on individual frame times.
 
-These graphs from the original UI replay two Assetto Corsa runs on a 120 Hz display. The steadier run also had a longer median delay from Present to display, **64.42 ms** versus **0.81 ms**. Several settings changed between runs. See the [test setup and data](docs/mediciones.md#resultado-a-60-fps) before choosing a preset.
+**Current scope**. Live limiting requires the renderer to load `FrameAtTime.Pacer.dll` and call it before each `Present`. The Direct3D 11 and 12 test scenes implement that interface. Dragon Sword does not. For games without this integration, PresentMon can measure frame times. The app cannot apply a live limit to those games. This branch removes the captured-window output used by version 0.7.0.
 
-## Game library and system tray
-
-| Assetto Corsa history | Live limit in the Direct3D 11 test |
-| :---: | :---: |
-| ![Latest Assetto Corsa run](docs/home.png) | ![Live meter with the limit applied](docs/session.png) |
-
-1. Choose **Añadir juego** and select an open window or the game's .exe. Click the game name to add or switch games later.
-2. Choose **Auto** for an adaptive ceiling or **Fijo** for a fixed target. Enter the FPS and press **Aplicar** or **Enter**. If the game is closed, the app waits for it to open.
-3. **Aplicado** confirms the active limit. Edit the number and press **Aplicar** again to change it, or **Detener** to stop.
-4. The pin keeps the window on top. **HUD** toggles the in-game meter. Both buttons turn green when enabled. **Historial** and **Ver en vivo** switch between saved sessions and live data while pacing continues.
-
-The main window and HUD have a translucent black background. When a registered game comes to the foreground, the meter uses Windows Graphics Capture timestamps, even from the tray or while a driver profile is selected. It saves no images or history in preview mode. Windows may show a capture border. Use **HUD** before applying a limit to turn preview on or off. Only the primary instance watches for games.
-
-| Shortcut | With a registered game in focus |
+| Fixed at 60 FPS | Live switch to 30 FPS |
 | --- | --- |
-| **Ctrl + Alt + L** | Toggle the selected limit. Auto is the initial mode. |
-| **Ctrl + Alt + F** | Show or hide the HUD. |
-| **L3 + R3 + X** | Click both sticks and Xbox X together on an XInput controller to open or close HUD settings. |
-| **D-pad** | Up/down selects mode, FPS or visibility. Left/right edits the value. |
-| **LB / RB** | Adjust by 5 FPS. |
-| **A / B** | Apply or cancel. Changing focus discards pending changes. |
+| ![Confirmed limit](docs/session.png) | ![Yellow line marking the change](docs/output30.png) |
 
-![Controller settings](docs/controller.png)
+## Using a compatible application
 
-The game can also receive the same buttons. **☰ → Cómo funciona** shows keyboard shortcut conflicts. **☰ → Medir FPS sin limitar** starts a PresentMon session. Windows may ask for permission.
+1. Open Frame At Time and choose the running window with **Añadir juego**.
+2. Select **Fijo** for a fixed rate or **Auto** for an adaptive ceiling. Enter a target and press **Aplicar**. You can change the target while playing.
+3. The green indicator and **Aplicado** appear when the renderer reports frames with the limit active. The graph preserves spikes and shows the measured intervals. Time between calls to Present can differ from time on screen.
+4. **Detener** removes the limit. Closing the window keeps Frame At Time in the tray. Use the tray menu to exit.
 
-Choose a session from **Historial** to see its FPS trend, average and 99th percentile frame time. **Auto** shows the final target. Hover to see up to eight decisions. **Auto sugiere** replays up to 120 seconds of source rates. Existing caps, incomplete capture data and different displays can change the estimate. **☰ → Importar historial CSV** imports v1 captures matching the executable name.
+| Shortcut | Action for the active registered game |
+| --- | --- |
+| **Ctrl + Alt + L** | Toggle the limiter |
+| **Ctrl + Alt + F** | Toggle the HUD |
+| **L3 + R3 + X** | Open or close controls with an Xbox-compatible controller |
+| **D-pad**, **LB / RB** | Navigate or adjust by 5 FPS |
+| **A / B** | Apply or cancel |
 
-**Minimize** and **X** keep active sessions running in the system tray. Click the tray icon to restore the window. Right-click to stop a session or **Salir de Frame At Time** and apply a pending update. Launching the app again restores the existing window. Use `--new-window` for an independent session.
+The game also receives controller input. Exclusive fullscreen can hide the HUD.
 
-Local history is limited to **512 KiB**, 64 games and 12 sessions per game. Only compact summaries and up to 64 graph points per session are kept in `%LOCALAPPDATA%\FrameAtTime\history.json`. Full CSV exports are off by default. **☰ → Guardar CSV en sesiones nuevas** enables separate files until you turn it off or exit. Explicit benchmarks always save a CSV. Exports are outside the history cap.
+## Auto FPS and history
 
-## Choose a mode
+Auto estimates capacity by excluding the time spent in its own wait. It lowers the target after two slow one-second windows and waits for four recovery windows before increasing it. Switching to a fixed rate and back preserves the Auto ceiling. Other active limiters can still affect this estimate.
 
-| Goal | Control | What changes |
-| --- | --- | --- |
-| Try it without a game | **☰ → Pruebas y herramientas → Prueba de Direct3D 11** | Runs a local moving scene. Change the target while it runs. |
-| Adjust automatically | **Auto → Aplicar** | Paces a visible copy of a selected window. The game keeps rendering independently. |
-| Set a persistent game limit | **☰ → Límite de FPS en NVIDIA → Guardar** | Saves an NVIDIA driver profile. Restart the game to pick up the setting. |
-| Inspect frame delivery | **☰ → Medir FPS sin limitar** or **☰ → Pruebas y herramientas → Reproducir CSV** | Measures a selected process with PresentMon or replays a capture. |
-| Pace a game you develop | [C++ integration](#engine-integration) | Controls the render loop directly before Present. |
+| Auto drops to 80 FPS | Auto recovers to 90 FPS |
+| --- | --- |
+| ![Heavier scene](docs/auto-low.png) | ![Recovery](docs/auto-high.png) |
 
-## Install on Windows
+History separates manual caps, Auto decisions and measurements. App-limited sessions and imports are excluded from recommendations. The app keeps up to 64 games, 12 sessions per game and 64 points per curve in `%LOCALAPPDATA%\FrameAtTime\history.json` with a 512 KiB size limit. Live data stays in memory without writing per-session CSV files.
 
-Download and run **[FrameAtTime-Setup.exe](https://github.com/DanielD2G/FrameAtTime/releases/latest/download/FrameAtTime-Setup.exe)**. Setup checks for the [.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/en-us/download/dotnet/8.0). The installer is unsigned. Windows may display a publisher warning. [Releases](https://github.com/DanielD2G/FrameAtTime/releases) include SHA-256 checksums.
+## Build and test
 
-**Automatic updates** start with the installer. If you use the original 0.1.0 ZIP, close it and run Setup once. Your profiles and captures stay in place. The installed app checks the latest stable GitHub release at launch and every four hours while running normally. It verifies the update package and applies it when you exit from the tray. Use **☰ → Buscar actualizaciones** to check manually. Preview versions are skipped. The JSON and NUPKG assets are for the updater.
-
-The [portable ZIP](https://github.com/DanielD2G/FrameAtTime/releases/latest/download/FrameAtTime-win-x64.zip) uses manual updates. Extract the entire archive and run `FrameAtTime.exe`.
-
-Both editions include PresentMon.
-
-## Build and run
-
-Use **Windows x64**, the **.NET 8 SDK**, and **Visual Studio 2022 Build Tools** with Desktop development with C++, MSVC x64 and Windows SDK 10.0.26100 with C++/WinRT. Run these commands in PowerShell.
+Use Windows x64, .NET 8 SDK, Visual Studio 2022 with x64 C++ tools and the Windows SDK. The second command downloads and verifies [PresentMon](docs/PresentMon-LICENSE.txt) for optional external measurements. Windows may request permission to collect these. Graphics tests require a GPU and an interactive desktop.
 
 ```powershell
-git clone https://github.com/DanielD2G/FrameAtTime.git
-cd FrameAtTime
 .\build.cmd
-.\out\FrameAtTime.exe
+.\Tests\Get-PresentMon.ps1
+.\out\tests\Tests.exe output
+.\out\tests\Tests.exe output12
+.\out\tests\Tests.exe auto
+.\out\tests\Tests.exe games-sim
+.\out\tests\Tests.exe home
+.\out\tests\Tests.exe ui-shared
 ```
 
-The build runs the deterministic tests. Keep the files in `out` together. A second PC needs the .NET 8 Desktop Runtime x64. Select **☰ → Pruebas y herramientas → Prueba del reloj local** to try the local CPU clock. Open **Prueba de Direct3D 11** to see the graph respond to a change from 120 to 60 FPS.
+`output` and `output12` measure the test renderer's Present calls independently of the HUD. They verify 60 → 30 → 40 FPS, p99 absolute timing error and duplicate session rejection. The Direct3D 12 test also checks recovery to 120 FPS after disabling the limiter. `auto` checks a 90 → 80 → 90 transition and a manual 30 FPS limit. `games-sim` simulates focus and controller input. `ui-shared` allows the HUD shortcut to be owned by another instance.
 
-<p align="center">
-  <img src="docs/overlay-change.png" alt="Overlay showing a change from 120 to 60 FPS, with the transition marked in yellow">
-</p>
-
-Press **Ctrl + Alt + F** to toggle the overlay. Gray indicates irregular timing or insufficient data. Green requires at least 30 consecutive intervals within both 1.5% and 0.25 ms of the target. After a fault, the graph needs 180 clean samples to turn green again.
-
-## Auto FPS
-
-1. Select the game, choose **Auto**, enter a ceiling and press **Aplicar**. You can arm it before opening a game. Choose **Fijo** for a fixed target.
-2. Use windowed or borderless SDR. The app paces a captured copy of the window. The game keeps rendering independently. Capture can increase GPU load and latency.
-3. The desktop graph shows the paced output. For example, **Pantalla 60 FPS** means one frame every 16.67 ms on average. **Captura** shows the input rate, which can be higher. The HUD highlights the input rate. With PresentMon connected, **Juego** shows presentations from the game. Use **☰ → Medir FPS del juego** to request permission if needed. Otherwise **Captura** measures Windows capture arrivals. **Pantalla** shows consecutive display timestamps. When those are missing the gray graph uses measured **Envíos** (submissions). History labels the same fallback if fewer than two valid display intervals or under 10% coverage are available.
-
-| Auto lowers the target | Auto starts to recover |
-| --- | --- |
-| ![Windows capture at 76 FPS and a target of 76](docs/auto-low.png) | ![Windows capture at 85.9 FPS and a target of 80](docs/auto-high.png) |
-
-Auto lowers the target after two slow one-second windows and raises it after four good windows. A failed increase triggers a cooldown. The D3D11 test using renderer intervals exercised **90 → 80 → 90** with the HUD visible. The screenshots show a separate run using Windows capture timings. The target rose from 76 to 80 FPS as capture recovered. The graph starts over whenever the output timing source changes. Targets range from 20 FPS to the smaller of the requested ceiling and the display rate. The compositor uses one to four refreshes per output where possible and a high-resolution timer for intermediate rates. Fixed-refresh displays can still show uneven intervals, for example at 80 FPS on a 120 Hz display.
-
-## Profiles, tracking and compatibility
-
-- **NVIDIA profiles** persist after the utility closes. Check whether a profile covers multiple executables. Use **Restaurar límite NVIDIA anterior** to undo the change.
-- **PresentMon** is optional. Run `.\Tests\Get-PresentMon.ps1` to download and verify it. Live process tracking may request elevation. Open **☰ → Abrir carpeta de capturas** to find the CSV files in `%LOCALAPPDATA%\FrameAtTime\Captures`.
-- **Game compatibility** varies. Frame At Time does not inject DLLs into games. Check the game's rules before using capture, overlays or monitoring. Anti-cheat compatibility is unverified.
+For a manual test, launch `.\out\FrameAtTime.exe` and then `.\out\FrameAtTime.Probe.exe --source12 120` in a separate terminal. Select the test window in Frame At Time. Enter 0 in the test terminal to exit the scene.
 
 ## Engine integration
 
-Include [FramePacer.hpp](Native/FramePacer.hpp) and keep one pacer per presentation thread. The host explicitly opts in for authorized offline sessions. Unknown and protected sessions disable pacing.
+Include [PacerClient.hpp](Native/PacerClient.hpp) and [FramePacer.hpp](Native/FramePacer.hpp). Place the compiled DLL next to your engine executable. Keep one client per window on its presentation thread. The host must explicitly opt in for an offline session. An unknown or protected session causes `connect` to return false.
 
 ```cpp
-frame_at_time::Pacer pacer;
+#include "PacerClient.hpp"
+
+frame_at_time::PacerClient client;
+client.connect(hwnd, frame_at_time::Session::OfflineOptIn);
 while (running) {
     render();
-    pacer.wait(60, sessionReportedByEngine());
+    client.beforePresent();
     swapChain->Present(0, flags);
 }
 ```
 
-For adaptive rendering, [AutoPacer.hpp](Native/AutoPacer.hpp) uses work time measured separately from limiter and V-Sync waits. The [integration guide](README.es.md#integración-en-un-motor-propio) includes an example.
+The desktop controller sends the requested rate over a per-window shared memory channel. If the controller stops renewing the command, the DLL releases the limit after two seconds. See [Probe.cpp](Native/Probe.cpp) for a complete example.
 
 ## Automated builds and releases
 
-[GitHub Actions](.github/workflows/windows.yml) builds Windows x64, runs the CPU and parser tests and verifies the ZIP on pull requests, pushes to `main` and manual runs. GPU and game benchmarks run separately on physical hardware.
+[GitHub Actions](.github/workflows/windows.yml) builds Windows x64, runs deterministic tests and verifies the packages. Pushing a `vX.Y.Z` tag publishes the installer, portable ZIP, checksums, manifest and full update package. Tags ending in `-alpha.1`, `-beta.1` or `-rc.1` create prereleases. Installed builds use [Velopack](docs/Velopack-LICENSE.txt). The portable ZIP requires .NET 8 Desktop Runtime x64 and manual updates.
 
-To publish, tag a tested commit on `main` and push that tag. Replace the example version with a new one.
-
-```powershell
-git tag v0.7.0
-git push origin v0.7.0
-```
-
-Tags like `v0.7.0-rc.1` create prereleases. The workflow also accepts `-alpha.1` and `-beta.1`. Only a tag push publishes the installer, portable ZIP, checksums, update manifest and full package. Keep the manifest and package together in the release so installed clients can update.
-
-## Testing and license
-
-Run `.\out\tests\Tests.exe games` to test foreground detection, the tray, overlay and limiter shortcuts with a D3D11 window. Run `.\out\tests\Tests.exe auto` to drive Auto with real intervals reported by the D3D11 test renderer. `auto-capture` exercises the Windows capture path without feeding renderer intervals. `games-sim` simulates controller buttons and window focus over a live D3D11 window. The [test guide](README.es.md#compilación-y-pruebas) covers additional GPU tests and offline analysis. Please include the display refresh rate, pacing mode and steps to reproduce when [reporting a problem](https://github.com/DanielD2G/FrameAtTime/issues).
-
-Frame At Time is distributed under the [MIT License](LICENSE). [Velopack](docs/Velopack-LICENSE.txt) and [PresentMon](docs/PresentMon-LICENSE.txt) retain their respective licenses.
+[Historical measurements](docs/mediciones.md) describe earlier releases and do not establish performance of this branch.

@@ -5,8 +5,7 @@
 #include <cmath>
 
 namespace frame_at_time {
-// The input is a one-second window of *source* frames, including those which
-// weren't submitted. Limiting output must never prevent recovery.
+// Estimate capacity over one second of frames, excluding the limiter's wait.
 class AutoRate {
     int maximum, rate;
     unsigned slow=0, fast=0, cooldown=0, probation=0;

@@ -12,12 +12,14 @@ public partial class MainWindow
     bool automatic,waitingAuto;
     int limitCeiling;
     readonly Dictionary<string,(int cap,bool auto)> presets=new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string,int> autoCaps=new(StringComparer.OrdinalIgnoreCase);
     void RememberLimit(int rate,bool adaptive)
     {
         draftAuto=adaptive;
         presets[exe]=(rate,adaptive);
+        if(adaptive) autoCaps[exe]=rate;
     }
-    long nextLookup;
+    long nextLookup, connectionDeadline;
     (int pid,nint window) candidate;
 
     (int cap,bool auto) SelectedLimit(string path)
@@ -39,11 +41,15 @@ public partial class MainWindow
 
     void ChangeLimit(int rate,bool adaptive)
     {
-        if(mode!=Mode.Output || child==null || child.HasExited || outputDisplay==null)
+        if(mode!=Mode.Output || renderer==null || !renderer.Connected || outputDisplay==null)
             throw new IOException("La sesión de salida terminó.");
         if(!outputDisplay.Supports(rate))
             throw new IOException($"Elegí entre 20 y {outputDisplay.Maximum} FPS.");
-        child.StandardInput.WriteLine((adaptive?"A":"")+rate);
+        if(adaptive!=automatic || !adaptive && limitCeiling!=rate)
+            BeginHistory(exe,adaptive?"Auto":"Paced",outputDisplay.Hertz);
+        confirmed=Plot.Limiting=Hud.Plot.Limiting=false;
+        renderer.Set(rate,adaptive);
+        lastSample=Environment.TickCount64;
         limitCeiling=fps=rate;
         Target.Text=rate.ToString();
         AutoState(adaptive);
@@ -87,6 +93,7 @@ public partial class MainWindow
         exe=Path.GetFullPath(path);
         candidate=default;
         nextLookup=0;
+        connectionDeadline=0;
         AutoState(auto,true);
         ShowMeter();
         Hud.Hide();
@@ -97,7 +104,7 @@ public partial class MainWindow
         Stats.Text=auto?"El límite se ajustará al rendimiento del juego.":"El límite se mantendrá fijo.";
         Stats.ToolTip="Se iniciará al detectar la ventana de este ejecutable.";
         Plot.Target=0;
-        Plot.Reset("Abrí el juego en modo ventana o sin bordes.\nPodés minimizar Frame At Time.");
+        Plot.Reset("Abrí un juego con integración de Frame At Time.\nPodés minimizar Frame At Time.");
     }
 
     void FindAutoWindow()
@@ -120,9 +127,11 @@ public partial class MainWindow
             }
         }
         if(match.pid<0) { EndOutput("Hay varias ventanas. Volvé a iniciar y elegí una."); return; }
+        if(match!=candidate) connectionDeadline=Environment.TickCount64+30000;
         if(match.pid!=0 && match==candidate)
         {
             try { StartOutput(exe,match.pid,limitCeiling,auto:waitingAuto); }
+            catch(FileNotFoundException) when(Environment.TickCount64<connectionDeadline) { Notice.Text="Esperando la conexión del juego…"; }
             catch(Exception ex) { EndOutput(ex.Message); }
         }
         candidate=match;

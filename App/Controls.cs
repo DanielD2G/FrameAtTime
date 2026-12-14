@@ -65,8 +65,8 @@ public partial class MainWindow
         bool applied=mode==Mode.Output && draftAuto==automatic &&
             int.TryParse(Target.Text,out int rate) && rate==limitCeiling;
         ApplyButton.IsEnabled=!applied && mode is not (Mode.Replay or Mode.Waiting) && (!Idle || Home.Selected!=null);
-        ApplyButton.Content=applied?"Aplicado":mode==Mode.Profile?"Guardar":mode==Mode.Waiting?"En espera":"Aplicar";
-        ApplyButton.Style=(Style)FindResource(applied?"Applied":"Primary");
+        ApplyButton.Content=applied?(confirmed?"Aplicado":"Iniciando"):mode==Mode.Profile?"Guardar":mode==Mode.Waiting?"En espera":"Aplicar";
+        ApplyButton.Style=(Style)FindResource(applied && confirmed?"Applied":"Primary");
         ApplyButton.ToolTip=mode==Mode.Profile?"Guardar el perfil y reiniciar el juego para aplicarlo":
             applied?"Editá los FPS o cambiá de modo para aplicar otro límite":
             Idle && Home.Selected==null?"Primero elegí un juego":"Aplicar el límite · Enter";
@@ -75,6 +75,19 @@ public partial class MainWindow
     void PickFixed(object sender,RoutedEventArgs e) => PickMode(false);
     void PickMode(bool adaptive)
     {
+        if(adaptive && !draftAuto)
+        {
+            var path=Idle?Home.Selected?.Path:exe;
+            int maximum=outputDisplay?.Maximum??defaultCap;
+            if(outputDisplay==null)
+            {
+                try {maximum=Displays.ForWindow(Watching?lastWindow:hwnd).Maximum;}
+                catch(Exception ex) when(ex is InvalidOperationException or System.ComponentModel.Win32Exception) {maximum=60;}
+            }
+            bool explicitCap=autoCaps.TryGetValue(path??"",out int ceiling);
+            Target.Text=(explicitCap?Math.Min(maximum,ceiling):maximum).ToString();
+            customCap=explicitCap;
+        }
         draftAuto=adaptive;
         RefreshControls();
     }
@@ -95,10 +108,11 @@ public partial class MainWindow
         if(first) { Status.Text="Sin juego seleccionado"; Status.ToolTip=null; }
         AutoButton.Visibility=VisibleIf(!Idle && (!profile || trace!=null || panel!=null));
         SessionState.Visibility=VisibleIf(Idle || output || waiting || mode==Mode.Tracking);
-        Indicator.Fill=StateLabel.Foreground=(Brush)FindResource(output?"ActiveSignal":"Muted");
+        Indicator.Fill=StateLabel.Foreground=(Brush)FindResource(output && confirmed?"ActiveSignal":"Muted");
         StateLabel.ToolTip=null;
         StateLabel.Text=output?$"Fijo · {fps} FPS":waiting?"Esperando juego":mode==Mode.Tracking?"Midiendo":"Sin límite";
-        if(output && automatic) ShowAuto();
+        if(output && !confirmed) StateLabel.Text="Conectando";
+        else if(output && automatic) ShowAuto();
         HudButton.IsEnabled=!waiting;
         RefreshHud();
         RateControls.Visibility=VisibleIf(mode!=Mode.Replay);
@@ -108,7 +122,7 @@ public partial class MainWindow
         MarkTool(FixedMode,!draftAuto);
         Target.ToolTip=draftAuto && canSetMode?"Máximo de FPS para Auto":"FPS objetivo";
         RefreshApply();
-        if(!output) InputRate.Text="";
+        InputRate.Text="";
         Home.Guide(draftAuto,history && !Idle);
         Notice.Text=profile?"Reiniciá el juego después de guardar.":
             canSetMode && !waiting?(draftAuto?"Auto ajusta hasta el máximo elegido.":"Fijo mantiene los FPS elegidos."):"";
@@ -120,7 +134,7 @@ public partial class MainWindow
     void ShowLimitHint()
     {
         Notice.Text=ApplyButton.IsEnabled?"Pulsá Aplicar para confirmar los cambios.":
-            automatic?$"Auto · máximo {limitCeiling} FPS":"Límite fijo en la ventana";
+            automatic?$"Auto · máximo {limitCeiling} FPS":"Límite fijo dentro del juego";
     }
 
     void ToggleHudClick(object sender,RoutedEventArgs e)

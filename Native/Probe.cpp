@@ -1,6 +1,7 @@
 #define NOMINMAX
 #include "FramePacer.hpp"
 #include <d3d11_1.h>
+#include <d3d12.h>
 #include <dxgi1_5.h>
 #include <wrl/client.h>
 #include <atomic>
@@ -21,22 +22,30 @@ static void check(HRESULT hr) {
 }
 
 #include "SceneWindow.hpp"
+#include "Probe12.hpp"
 
 class Scene {
     HWND window = nullptr;
     ComPtr<ID3D11DeviceContext1> context;
     ComPtr<IDXGISwapChain1> chain;
     ComPtr<ID3D11RenderTargetView> target;
+    Probe12 native12;
     UINT flags = 0;
 public:
-    void open(bool source) {
+    HWND handle() const { return window; }
+    void open(bool source, bool dx12) {
         constexpr int w = 480, h = 132;
         RECT work{};
         SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
         window = sceneWindow(source ? 0 : WS_EX_TOOLWINDOW,
-            L"Frame At Time   /   D3D11",
+            dx12 ? L"Frame At Time   /   D3D12" : L"Frame At Time   /   D3D11",
             work.right - w - 32, work.bottom - h - 48, w, h);
         if (!window) std::exit(3);
+        if (dx12) {
+            native12.open(window, chain, flags);
+            ShowWindow(window, SW_SHOWNORMAL);
+            return;
+        }
         ComPtr<ID3D11Device> device;
         ComPtr<ID3D11DeviceContext> base;
         check(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0,
@@ -77,12 +86,16 @@ public:
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&msg);
         if (!IsWindow(window)) return false;
         constexpr float bg[]{.115f,.115f,.115f,1}, grid[]{.24f,.24f,.24f,1}, mint[]{0,.8f,.6f,1};
-        context->ClearRenderTargetView(target.Get(), bg);
         RECT ticks[11];
         for (int i=0; i<11; ++i) ticks[i] = {32 + i*40, 39, 34 + i*40, 52};
-        context->ClearView(target.Get(), grid, ticks, 11);
         const int x = 232 + static_cast<int>(200 * std::sin(time * 3.14159265));
         const RECT bar{x-3,14,x+4,77};
+        if (!context) {
+            native12.render(bg,grid,mint,ticks,bar);
+            return true;
+        }
+        context->ClearRenderTargetView(target.Get(), bg);
+        context->ClearView(target.Get(), grid, ticks, 11);
         context->ClearView(target.Get(), mint, &bar, 1);
         return true;
     }
@@ -90,11 +103,15 @@ public:
     ~Scene() { if (window) DestroyWindow(window); }
 };
 
+#include "PacerClient.hpp"
+
 // Benchmark: --d3d FPS seconds. Live preview: --clock or --d3d FPS, stdin updates.
 int main(int argc, char** argv) {
     if (argc != 3 && argc != 4) return 1;
-    const bool source = std::string_view(argv[1]) == "--source";
-    const bool graphics = source || std::string_view(argv[1]) == "--d3d";
+    const bool dx12 = std::string_view(argv[1]) == "--source12";
+    const bool source = dx12 || std::string_view(argv[1]) == "--source";
+    const bool plain = std::string_view(argv[1]) == "--plain";
+    const bool graphics = source || plain || std::string_view(argv[1]) == "--d3d";
     if (!graphics && std::string_view(argv[1]) != "--clock") return 1;
     const bool live = argc == 3;
     const int seconds = live ? 0 : std::atoi(argv[3]);
@@ -113,7 +130,9 @@ int main(int argc, char** argv) {
         }).detach();
     }
     Scene scene;
-    if (graphics) scene.open(source);
+    if (graphics) scene.open(source || plain, dx12);
+    PacerClient plugin;
+    if(source && !plugin.connect(scene.handle(),Session::OfflineOptIn)) return 5;
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
     Pacer pacer;
     const auto hz = frequency(), start = now();
@@ -124,7 +143,11 @@ int main(int argc, char** argv) {
         const int rate = fps;
         const double time = double(now() - start) / hz;
         if (rate < 0 || (!live && time >= seconds) || (graphics && !scene.render(time))) break;
-        pacer.wait(rate, Session::OfflineOptIn);
+        if(source) {
+            // Simulate a known render workload independently of the limiter's own delay.
+            if(last && rate) pacer.waitUntil(last+hz/rate);
+            plugin.beforePresent();
+        } else pacer.wait(rate, Session::OfflineOptIn);
         const auto timestamp = now();
         if (graphics) scene.present();
         if (previous == rate) {

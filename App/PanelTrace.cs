@@ -2,7 +2,6 @@ using Microsoft.Win32.SafeHandles;
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 
@@ -36,22 +35,18 @@ internal sealed class PanelTrace : IDisposable
     }
     internal int OffCadence => Volatile.Read(ref offCadence);
     internal int Gaps => Volatile.Read(ref gaps);
-    internal string FileName { get; }
     internal string? Error => worker.Exception?.GetBaseException().Message;
     internal bool TryRead(out Sample sample) => intervals.TryDequeue(out sample);
 
-    public PanelTrace(Display display,int expectedRefreshes = 0,bool save=true)
+    public PanelTrace(Display display,int expectedRefreshes = 0)
     {
         expected = expectedRefreshes;
         var read = Nvidia.FlipReader(display.Device);
         _ = read();
-        string dir = Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(
-            Environment.SpecialFolder.LocalApplicationData),"FrameAtTime","Captures")).FullName;
-        FileName = Path.Combine(dir,$"panel-{Guid.NewGuid():N}.csv");
-        worker = Task.Factory.StartNew(() => Track(read,save), TaskCreationOptions.LongRunning);
+        worker = Task.Factory.StartNew(() => Track(read), TaskCreationOptions.LongRunning);
     }
 
-    void Track(Func<PanelFlip> read,bool save)
+    void Track(Func<PanelFlip> read)
     {
         using var timer = new AutoResetEvent(false);
         using var handle = CreateWaitableTimerExW(0,0,2,0x100002);
@@ -59,9 +54,6 @@ internal sealed class PanelTrace : IDisposable
         if (handle.IsInvalid || !SetWaitableTimer(handle,ref due,2,0,0,false))
             throw new Win32Exception(Marshal.GetLastWin32Error());
         timer.SafeWaitHandle = handle;
-        using var csv = save?new StreamWriter(new FileStream(FileName,FileMode.CreateNew,FileAccess.Write,FileShare.Read)):null;
-        csv?.WriteLine("time_s,token,flip_timestamp,refresh_count,interval_ms,expected_refreshes");
-        var clock = Stopwatch.StartNew();
         var previous = read();
         bool first = true;
         bool gap = false;
@@ -85,7 +77,6 @@ internal sealed class PanelTrace : IDisposable
                 intervals.Enqueue(new Sample(0,interval.Value,Fault:off || gap));
                 gap = false;
             }
-            csv?.WriteLine(FormattableString.Invariant($"{clock.Elapsed.TotalSeconds:F7},{current.Token},{current.Timestamp},{current.RefreshCount},{interval:F7},{divisor}"));
             first = false;
             previous = current;
         }

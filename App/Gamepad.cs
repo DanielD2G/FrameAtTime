@@ -66,7 +66,7 @@ public partial class MainWindow
     readonly PadInput gamepad=new();
     readonly DispatcherTimer padTimer=new() { Interval=TimeSpan.FromMilliseconds(40) };
     nint padWindow;
-    int padPid, padRow, padCap, padMax;
+    int padPid, padRow, padCap, padMax, padAutoCap, padFixedCap;
     bool padHud, wasVisible;
     LimitKind padKind;
     internal bool PadOpen => padWindow!=0;
@@ -111,8 +111,15 @@ public partial class MainWindow
             padPid=pid;
             padRow=0;
             padKind=mode!=Mode.Output?LimitKind.Off:automatic?LimitKind.Adaptive:LimitKind.Fixed;
-            int preset=SelectedLimit(game).cap;
-            padCap=mode==Mode.Output?limitCeiling:preset>0?Math.Min(preset,padMax):padMax;
+            var preset=SelectedLimit(game);
+            padAutoCap=Math.Min(padMax,autoCaps.TryGetValue(game,out var remembered)?remembered:padMax);
+            padFixedCap=padMax;
+            if(preset.cap>0)
+            {
+                if(preset.auto) padAutoCap=Math.Min(preset.cap,padMax);
+                else padFixedCap=Math.Min(preset.cap,padMax);
+            }
+            padCap=padKind==LimitKind.Fixed?padFixedCap:padAutoCap;
             wasVisible=padHud=Hud.IsVisible;
             if(!Watching && PreviewAvailable)
             {
@@ -160,7 +167,13 @@ public partial class MainWindow
         {
             int direction=action is PadAction.Right or PadAction.More?1:-1;
             if(action is PadAction.Less or PadAction.More) padRow=1;
-            if(padRow==0) padKind=(LimitKind)(((int)padKind+direction+3)%3);
+            if(padRow==0)
+            {
+                if(padKind==LimitKind.Fixed) padFixedCap=padCap;
+                if(padKind==LimitKind.Adaptive) padAutoCap=padCap;
+                padKind=(LimitKind)(((int)padKind+direction+3)%3);
+                padCap=padKind==LimitKind.Fixed?padFixedCap:padAutoCap;
+            }
             if(padRow==1)
             {
                 if(padKind==LimitKind.Off) padKind=LimitKind.Adaptive;

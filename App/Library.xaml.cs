@@ -49,7 +49,7 @@ public partial class Library : UserControl
         var menu=MainWindow.Popup(Sessions);
         foreach(var run in game.Runs)
         {
-            string kind=run.Mode switch {"Imported"=>"Importada","Measured"=>"Medición","Paced"=>"Fijo","Auto"=>"Auto","Benchmark"=>"Prueba",_=>"Sesión"};
+            string kind=run.Mode switch {"Imported"=>"Importada","Measured"=>"Medición","Paced"=>"Fijo","Auto"=>"Auto","Benchmark"=>"Prueba","Limited"=>"Con límite",_=>"Sesión"};
             var item=MainWindow.Item(menu,$"{run.Started.LocalDateTime:dd MMM HH:mm}    ·    {kind}    ·    {run.Fps:0.#} FPS",
                 ()=>SelectRun(run),run==SelectedRun?"CheckIcon":null,run.Duration);
             if(run==SelectedRun) item.Foreground=(Brush)FindResource("ActiveSignal");
@@ -59,13 +59,14 @@ public partial class Library : UserControl
     internal void SelectRun(GameRun r)
     {
         SelectedRun=r;
-        string source=r.Submitted?"Envíos":"Pantalla";
+        string source=r.InGame?"Juego":r.Submitted?"Envíos":"Pantalla";
         ChartTitle.Text=(Selected?.Runs.FirstOrDefault()==r?"Última sesión":"Sesión anterior")+"  ·  "+source;
         Date.Text=$"{r.Started.LocalDateTime:dd MMM HH:mm}   ·   {r.Duration}";
         Average.Text=$"{r.Fps:0.#} FPS";
         P99.Text=r.P99>=1000?"P99 ≥ 1 s":$"P99  {r.P99:0.#} ms";
-        AutoValue.Text=r.Target<=0?"":r.Decisions.Length>0?$"Auto {r.Target} FPS":$"Auto sugiere {r.Target} FPS";
-        AutoValue.ToolTip=r.Decisions.Length>0?"Límites de Auto   "+string.Join(" → ",r.Decisions)+" FPS":
+        AutoValue.Text=r.Mode=="Paced"?(r.FixedLimit>0?$"Fijo {r.FixedLimit} FPS":"Límite fijo"):
+            r.Target<=0?"":r.Decisions.Length>0?$"Auto {r.Target} FPS":$"Auto sugiere {r.Target} FPS";
+        AutoValue.ToolTip=r.Mode=="Paced"?"Las sesiones limitadas no se usan para recomendar FPS.":r.Decisions.Length>0?"Límites de Auto   "+string.Join(" → ",r.Decisions)+" FPS":
             "Límite sugerido por Auto según esta sesión";
         Chart.Run=r;
         Chart.InvalidateVisual();

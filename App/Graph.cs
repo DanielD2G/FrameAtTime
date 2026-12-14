@@ -28,6 +28,14 @@ public sealed class Graph : FrameworkElement
     static readonly Brush Neutral = new SolidColorBrush(Color.FromArgb(33,255,255,255));
     readonly Stability state = new();
     internal bool Stable => state.Stable;
+    bool limiting;
+    internal bool Limiting
+    {
+        get => limiting;
+        set { if(limiting!=value) { limiting=value; InvalidateVisual(); } }
+    }
+    // Active pacing is explicit. Diagnostics still use the timing thresholds.
+    internal bool Highlighted => Limiting || Stable;
     internal void Fault() { state.Fault(); InvalidateVisual(); }
     readonly Queue<double> samples = new();
     int afterChange = -1;
@@ -117,8 +125,8 @@ public sealed class Graph : FrameworkElement
                 }
                 region.LineTo(new(w,h),false,false);
             }
-            dc.DrawGeometry(Stable ? Fill : Neutral, null, fill);
-            dc.DrawGeometry(null, Stable ? Trace : Unsteady, line);
+            dc.DrawGeometry(Highlighted ? Fill : Neutral, null, fill);
+            dc.DrawGeometry(null, Highlighted ? Trace : Unsteady, line);
         }
         else if (Hint.Length > 0)
         {
