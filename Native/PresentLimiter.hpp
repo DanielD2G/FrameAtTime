@@ -25,10 +25,9 @@ struct Stream {
     Channel *channel=nullptr;
     Pacer pacer;
     const Tick hz=frequency();
-    Tick last=0, cost=0, duration=0;
-    unsigned frames=0, missed=0;
+    Tick last=0, lastElapsed=0, lastWork=0;
     LONG previous=0;
-    AutoRate autoRate{{0,1}};
+    AutoFrames autoRate{{0,1}};
 
     explicit Stream(HWND window) noexcept {
         DWORD pid=0;
@@ -54,27 +53,25 @@ struct Stream {
         if(GetTickCount()-beat>2000 || cmd < -1000 || cmd > 1000 || (cmd>-20 && cmd<20)) cmd=0;
         const auto before=now();
         const Tick work=(std::max)(Tick{1},before-last); // Previous Present, simulation and rendering. Excludes our own wait.
-        if(cmd!=previous || !last || work>hz/2) {
+        const bool changed=cmd!=previous || !last;
+        if(changed || work>hz/2) {
             previous=cmd;
-            duration=cost=frames=missed=0;
-            autoRate=AutoRate({static_cast<unsigned>(cmd<0?-cmd:0),1});
-            last=0;
+            if(changed) autoRate.reset({static_cast<unsigned>(cmd<0?-cmd:0),1});
+            else autoRate.resetHistory(); // Keep the learned cap across pauses.
+            last=lastElapsed=0;
             pacer.wait(0);
         }
-        if(cmd<0 && last) {
-            cost+=work;
-            ++frames;
-            if(work*autoRate.target()>hz*1.02) ++missed;
-            if(duration>=hz) {
-                autoRate.observe(double(hz)*frames/cost,double(missed)/frames);
-                duration=cost=frames=missed=0;
-            }
-        }
+        // Submit matched elapsed/work samples before waiting so any spare
+        // time can absorb window processing and it stays out of Present timing.
+        if(cmd<0 && lastElapsed) autoRate.observe(1000.*lastElapsed/hz,1000.*lastWork/hz);
         const int target=cmd<0 ? autoRate.target() : cmd;
-        if(target) pacer.wait(target,Session::OfflineOptIn);
+        if(target) pacer.wait(target,Session::OfflineOptIn,cmd<0?last:0);
         const auto stamp=now();
         if(last) {
-            if(cmd<0) duration+=stamp-last;
+            if(cmd<0) {
+                lastElapsed=stamp-last;
+                lastWork=work;
+            }
             const LONG seq=static_cast<LONG>(static_cast<DWORD>(InterlockedCompareExchange(&channel->written,0,0))+1u);
             auto &slot=channel->samples[static_cast<unsigned>(seq)%512];
             InterlockedExchange(&slot.sequence,0);

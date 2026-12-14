@@ -28,7 +28,7 @@ struct Cadence {
     Tick deadline = 0, remainder = 0;
     int rate = 0;
 
-    Tick next(Tick t, Tick hz, int fps) noexcept {
+    Tick next(Tick t, Tick hz, int fps, Tick previousPresent=0) noexcept {
         if (fps < 20 || fps > 1000) {
             *this = {};
             return t;
@@ -36,8 +36,10 @@ struct Cadence {
         if (fps != rate) {
             rate = fps;
             remainder = 0;
-            deadline = t;
-            return t;
+            // On an Auto change, anchor the first new interval to the last
+            // actual Present. Starting a fresh session is immediate.
+            deadline = previousPresent ? previousPresent : t;
+            if (!previousPresent) return t;
         }
         // Carry fractional ticks across frames (e.g. 10 MHz / 120).
         remainder += hz;
@@ -64,9 +66,9 @@ public:
     Pacer& operator=(const Pacer&) = delete;
     ~Pacer() { if (timer) CloseHandle(timer); }
 
-    void wait(int fps, Session mode = Session::Unknown) noexcept {
+    void wait(int fps, Session mode = Session::Unknown, Tick previousPresent=0) noexcept {
         const Tick start = now();
-        const Tick due = cadence.next(start, hz, internalRate(fps, mode));
+        const Tick due = cadence.next(start, hz, internalRate(fps, mode),previousPresent);
         waitUntil(due);
     }
     void waitUntil(Tick due) noexcept {

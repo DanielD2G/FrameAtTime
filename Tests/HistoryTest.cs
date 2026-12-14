@@ -15,6 +15,20 @@ static class HistoryTest
             var r=run.Snapshot()!;
             if(r.Fps!=45 || r.P99!=22.25 || r.Trend.Length>64 || r.Estimate!=45 || r.Target!=45 || r.Decisions.Length!=0)
                 throw new Exception("Wrong projection or graph");
+            var uneven=new RunSummary(path,"Measured",90,live:true);
+            for(int i=0;i<500;i++) {
+                double ms=i%5==0?14:8;
+                uneven.Add(new Sample(0,ms,ms));
+            }
+            var estimate=uneven.Snapshot()!;
+            if(estimate.Fps<108 || estimate.Target!=71 || estimate.P99!=14)
+                throw new Exception("Recurring slow frames were hidden by the mean");
+            uneven.Add(new Sample(0,800,800));
+            if(uneven.Snapshot()!.Target!=0) throw new Exception("Incomplete capture after a pause");
+            var missing=new RunSummary(path,"Measured",90,live:true);
+            for(int i=0;i<240;i++) missing.Add(new Sample(0,16));
+            if(missing.Snapshot() is not {Submitted:true, Estimate:0, Target:0})
+                throw new Exception("Missing display data must not produce advice");
             foreach(var mode in new[]{"Paced","Limited","Imported","Benchmark"})
             {
                 var capped=new RunSummary(path,mode,120,live:true);
@@ -29,15 +43,15 @@ static class HistoryTest
             if(legacy.Read().Single().Runs.Single().Estimate!=0) throw new Exception("Legacy cap suggested");
             var auto=new RunSummary(path,"Auto",120);
             foreach(int rate in new[]{120,40,60,120})
-                for(int i=0;i<rate*3;i++) auto.Add(new Sample(rate,1000d/rate,1000d/rate),1,rate);
+                for(int i=0;i<rate*3;i++) auto.Add(new Sample(rate,1000d/rate,1000d/rate),applied:rate);
             var actual=auto.Snapshot()!;
             if(!actual.Decisions.SequenceEqual(new[]{120,40,60,120}) || actual.Estimate!=0)
                 throw new Exception("Auto decisions");
             var fallback=new RunSummary(path,"Auto",120,live:true);
-            for(int i=0;i<160;i++) fallback.Add(new Sample(80,12.5),1,80);
+            for(int i=0;i<160;i++) fallback.Add(new Sample(80,12.5),applied:80);
             var sent=fallback.Snapshot()!;
             if(!sent.InGame || sent.Submitted || sent.Target!=80 || sent.Fps!=80) throw new Exception("Missing DXGI history");
-            for(int i=0;i<160;i++) fallback.Add(new Sample(80,12.5,1000d/60),1,80);
+            for(int i=0;i<160;i++) fallback.Add(new Sample(80,12.5,1000d/60),applied:80);
             var displayed=fallback.Snapshot()!;
             if(displayed.Id!=sent.Id || displayed.Submitted || displayed.Fps!=80)
                 throw new Exception("Mixed display and submission times");

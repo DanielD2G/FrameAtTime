@@ -117,18 +117,23 @@ int main(int argc, char** argv) {
     if (!graphics && std::string_view(argv[1]) != "--clock") return 1;
     const bool live = argc == 3;
     const int seconds = live ? 0 : std::atoi(argv[3]);
-    static std::atomic<int> fps{std::atoi(argv[2])};
+    // Live sources accept a second rate for every fifth frame ("125 70").
+    // Publish both together so a scene change cannot mix two workloads.
+    struct Workload { int normal, fifth; };
+    const int fps=std::atoi(argv[2]);
+    static std::atomic<Workload> workload{Workload{fps,0}};
     if ((!live && (seconds < 1 || seconds > 3600)) || fps > 1000 ||
         (fps < 20 && !(graphics && !live && fps == 0))) return 1;
     if (live) {
         std::thread([] {
             char buf[32];
             while (std::fgets(buf, sizeof buf, stdin)) {
-                const int rate = std::atoi(buf);
-                if (rate == 0) break;
-                if (rate >= 20 && rate <= 1000) fps = rate;
+                Workload next{};
+                if (sscanf_s(buf,"%d %d",&next.normal,&next.fifth)<1 || next.normal==0) break;
+                if (next.normal>=20 && next.normal<=1000 &&
+                    (!next.fifth || (next.fifth>=20 && next.fifth<=1000))) workload.store(next);
             }
-            fps = -1;
+            workload.store({-1,0});
         }).detach();
     }
     Scene scene;
@@ -140,14 +145,17 @@ int main(int argc, char** argv) {
     const auto hz = frequency(), start = now();
     Tick last = 0;
     int previous = -1;
+    unsigned frame=0;
     std::puts("fps,time_s,interval_ms");
     for (;;) {
-        const int rate = fps;
+        const auto load=workload.load();
+        const int rate=load.normal;
         const double time = double(now() - start) / hz;
         if (rate < 0 || (!live && time >= seconds) || (graphics && !scene.render(time))) break;
         if(source) {
             // Simulate a known render workload independently of the limiter's own delay.
-            if(last && rate) pacer.waitUntil(last+hz/rate);
+            const int workRate=load.fifth && ++frame%5==0 ? load.fifth : rate;
+            if(last && workRate) pacer.waitUntil(last+hz/workRate);
             plugin.beforePresent();
         } else pacer.wait(rate, Session::OfflineOptIn);
         const auto timestamp = now();

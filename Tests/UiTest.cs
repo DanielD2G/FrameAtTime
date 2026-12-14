@@ -368,9 +368,10 @@ static class UiTest
                         Assert(win.ApplyButton.IsEnabled && Equals(win.ApplyButton.Content,"Cancelar"));
                         await Task.Delay(300);
                         Capture("auto-wait");
-                        using var source = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path,"--source 90") {
+                        using var source = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path,dx12?"--source12 90":"--source 90") {
                             UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true })!;
                         var drain=source.StandardOutput.ReadToEndAsync();
+                        string measurements;
                         try
                         {
                             for(int i=0;i<60 && win.Hud.Frames<60;i++) await Task.Delay(100);
@@ -424,13 +425,24 @@ static class UiTest
                             Click(win.ApplyButton);
                             await Watch(1);
                             Assert(win.StateLabel.Text.StartsWith("Auto") && win.Plot.Target==90);
+                            // Four 8 ms frames and one 14.29 ms frame average
+                            // 108 FPS, but 90 would miss one deadline in five.
+                            source.StandardInput.WriteLine("125 70");
+                            await Watch(4);
+                            Assert(win.Plot.Target==70 && win.Plot.Mean is >14 and <14.6);
                         }
                         finally
                         {
                             source.StandardInput.Close();
                             await source.WaitForExitAsync();
-                            await drain;
+                            measurements=await drain;
                         }
+                        var intervals=measurements.Split('\n').Where(row=>row.StartsWith("125,"))
+                            .TakeLast(100).Select(row=>double.Parse(row.Split(',')[2],System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+                        Assert(intervals.Length==100 && intervals.Average() is >14 and <14.6);
+                        double error95=intervals.Select(ms=>Math.Abs(ms-1000d/70)).Order().ElementAt(94);
+                        Console.WriteLine($"Uneven scene, last 100 Present intervals averaged {intervals.Average():F3} ms, p95 absolute error {error95:F3} ms.");
+                        Assert(error95<.5);
                         await Task.Delay(800);
                         Assert(!win.Hud.IsVisible && !win.Plot.Limiting && !win.Hud.Plot.Limiting && Equals(win.ApplyButton.Content,"Aplicar"));
                         var runs=history!.Read().Single().Runs;

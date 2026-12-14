@@ -9,6 +9,7 @@ if (args is ["ui-shared"]) return UiTest.Run(shared:true);
 if (args is ["output"]) return UiTest.Run(output:true);
 if (args is ["output12"]) return UiTest.Run(output:true,dx12:true);
 if (args is ["auto"]) return UiTest.Run(auto:true);
+if (args is ["auto12"]) return UiTest.Run(auto:true,dx12:true);
 if (args is ["inject"]) return InjectTest.Run(dx12:false);
 if (args is ["inject12"]) return InjectTest.Run(dx12:true);
 if (args is ["game",var gamePid,var phaseSeconds]) return InjectTest.Game(int.Parse(gamePid),int.Parse(phaseSeconds));
