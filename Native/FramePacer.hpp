@@ -46,7 +46,7 @@ struct Cadence {
         return diff>=-2*fps && diff<=2*fps ? rateMilli : 0;
     }
 
-    Tick next(Tick t, Tick hz, int fps, int displayMilliHz=0) noexcept {
+    Tick next(Tick t, Tick hz, int fps, int displayMilliHz=0, Tick previousPresent=0) noexcept {
         if (fps < 20 || fps > 1000) {
             *this = {};
             return t;
@@ -56,8 +56,10 @@ struct Cadence {
             milliHz=aligned;
             rate = fps;
             remainder = 0;
-            deadline = t;
-            return t;
+            // On an Auto change, anchor the first new interval to the last
+            // actual Present. Starting a fresh session is immediate.
+            deadline = previousPresent ? previousPresent : t;
+            if (!previousPresent) return t;
         }
         // Carry fractional ticks across frames (e.g. 10 MHz / 120).
         deadline=following(hz);
@@ -181,11 +183,11 @@ public:
         return due-now()>=hz/1000 ? sleepUntil(due) : 0;
     }
     void wait(int fps, Session mode = Session::Unknown, Tick advance=0,
-              int displayMilliHz=0, bool adaptive=false, bool assembly=false) noexcept {
+              int displayMilliHz=0, bool adaptive=false, bool assembly=false, Tick previousPresent=0) noexcept {
         const Tick start = now();
         const int rate=internalRate(fps, mode);
         if (rate!=cadence.rate || !adaptive) margin={};
-        const Tick due = cadence.next(start, hz, rate,displayMilliHz);
+        const Tick due = cadence.next(start, hz, rate,displayMilliHz,previousPresent);
         if (!rate) return;
         // Adjust only this wait, never the underlying deadline sequence.
         waitUntil(due-std::clamp(advance,Tick{0},(std::min)(hz/5000,hz/(100*rate))),adaptive,assembly);

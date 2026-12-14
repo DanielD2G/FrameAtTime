@@ -41,7 +41,9 @@ Only one game is paced at a time. Switching to another compatible game releases 
 
 ## Auto FPS and history
 
-Auto estimates capacity by excluding the time spent in its own wait. It lowers the target after two slow one-second windows and waits for four recovery windows before increasing it. Switching to a fixed rate and back preserves the Auto ceiling. Other active limiters can still affect this estimate.
+Auto subtracts its own wait and estimates the 95th percentile of work times after filtering isolated spikes. One slow frame alone cannot lower the cap. The graphs and history still include those spikes.
+
+Auto evaluates roughly 500 ms of frames at a time. It lowers the cap after two slow windows, or one under severe load. Recovery takes four windows with sustained headroom. Pauses longer than half a second clear incomplete measurements while preserving the learned cap. Switching to a fixed rate and back preserves the Auto ceiling. Other active limiters can still affect the estimate. See [decision rules, examples and tests (Spanish)](docs/auto.md).
 
 | Auto drops to 80 FPS | Auto recovers to 90 FPS |
 | --- | --- |
@@ -68,13 +70,14 @@ Use Windows x64, .NET 8 SDK, Visual Studio 2022 with x64 C++ tools and the Windo
 .\out\tests\Tests.exe inject
 .\out\tests\Tests.exe inject12
 .\out\tests\Tests.exe auto
+.\out\tests\Tests.exe auto12
 .\out\tests\Tests.exe auto-global
 .\out\tests\Tests.exe games-sim
 .\out\tests\Tests.exe home
 .\out\tests\Tests.exe ui-shared
 ```
 
-`output` and `output12` measure the test renderer's Present calls independently of the HUD. They verify 60 → 30 → 40 FPS, p99 absolute timing error and duplicate session rejection. The Direct3D 12 test also checks recovery to 120 FPS after disabling the limiter. `auto` checks a 90 → 80 → 90 transition and a manual 30 FPS limit. `games-sim` simulates focus and controller input. `ui-shared` allows the HUD shortcut to be owned by another instance.
+`output` and `output12` measure the test renderer's Present calls independently of the HUD. They verify 60 → 30 → 40 FPS, p99 absolute timing error and duplicate session rejection. The Direct3D 12 test also checks recovery to 120 FPS after disabling the limiter. `auto` and `auto12` check a 90 → 80 → 90 transition and a manual 30 FPS limit on Direct3D 11 and 12. `games-sim` simulates focus and controller input. `ui-shared` allows the HUD shortcut to be owned by another instance.
 
 `auto-global` uses simulated focus, a temporary library and real Direct3D scenes to check game switching, operation in the tray with the HUD off, manual stops and rejection of a simulated anticheat marker.
 

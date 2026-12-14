@@ -10,6 +10,7 @@ if (args is ["ui-shared"]) return UiTest.Run(shared:true);
 if (args is ["output"]) return UiTest.Run(output:true);
 if (args is ["output12"]) return UiTest.Run(output:true,dx12:true);
 if (args is ["auto"]) return UiTest.Run(auto:true);
+if (args is ["auto12"]) return UiTest.Run(auto:true,dx12:true);
 if (args is ["input"]) return TimingTest.Input(false);
 if (args is ["input12"]) return TimingTest.Input(true);
 if (args is ["inject"]) return InjectTest.Run(dx12:false);

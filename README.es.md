@@ -41,7 +41,9 @@ Solo se limita un juego a la vez. Al pasar a otro juego compatible, el anterior 
 
 ## Auto e historial
 
-Auto descuenta su propia espera para estimar el rendimiento disponible. Baja el límite tras dos ventanas de un segundo con rendimiento insuficiente y espera cuatro para recuperarlo. El máximo se conserva al cambiar a Fijo y volver a Auto. Otros límites del juego o del controlador pueden afectar la estimación.
+Auto descuenta su propia espera y estima cuánto tiempo necesitan los cuadros más lentos que se repiten. Usa el percentil 95 de los tiempos de trabajo después de filtrar picos aislados. Un cuadro lento por sí solo no baja el límite. El medidor y el historial conservan los picos originales.
+
+Auto evalúa ventanas de unos 500 ms. Una caída moderada necesita dos ventanas seguidas y una sobrecarga fuerte puede activar una bajada en una sola. Para recuperar FPS necesita cuatro ventanas con margen. Una pausa de más de medio segundo descarta la medición incompleta y conserva el límite aprendido. El máximo se conserva al cambiar a Fijo y volver a Auto. Otros límites del juego o del controlador pueden afectar la estimación. Ver [criterios, ejemplos y pruebas de Auto](docs/auto.md).
 
 | Auto baja a 80 FPS | Auto recupera los 90 FPS |
 | --- | --- |
@@ -68,13 +70,14 @@ Se necesitan Windows x64, .NET 8 SDK, Visual Studio 2022 con herramientas C++ x6
 .\out\tests\Tests.exe inject
 .\out\tests\Tests.exe inject12
 .\out\tests\Tests.exe auto
+.\out\tests\Tests.exe auto12
 .\out\tests\Tests.exe auto-global
 .\out\tests\Tests.exe games-sim
 .\out\tests\Tests.exe home
 .\out\tests\Tests.exe ui-shared
 ```
 
-`output` y `output12` miden las llamadas a `Present` en el proceso de prueba, de forma independiente del HUD. Comprueban 60 → 30 → 40 FPS, el error absoluto p99 y el rechazo de sesiones duplicadas. La prueba Direct3D 12 también verifica la vuelta a 120 FPS al detener el límite. `auto` comprueba 90 → 80 → 90 y el paso por Fijo a 30. `games-sim` simula el foco y los botones del mando. `ui-shared` admite que otra instancia tenga el atajo.
+`output` y `output12` miden las llamadas a `Present` en el proceso de prueba, de forma independiente del HUD. Comprueban 60 → 30 → 40 FPS, el error absoluto p99 y el rechazo de sesiones duplicadas. La prueba Direct3D 12 también verifica la vuelta a 120 FPS al detener el límite. `auto` y `auto12` comprueban 90 → 80 → 90 y el paso por Fijo a 30 en Direct3D 11 y 12. `games-sim` simula el foco y los botones del mando. `ui-shared` admite que otra instancia tenga el atajo.
 
 `auto-global` usa foco simulado, una biblioteca temporal y escenas Direct3D reales para comprobar el cambio de juego, la bandeja, el HUD apagado, la pausa manual y el rechazo ante una señal de anticheat simulada.
 

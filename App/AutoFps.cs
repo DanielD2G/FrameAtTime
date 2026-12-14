@@ -128,6 +128,7 @@ public partial class MainWindow
     void ShowAuto()
     {
         StateLabel.Text=$"Auto · {fps} FPS";
-        StateLabel.ToolTip=$"Máximo {limitCeiling} FPS. El límite baja con la carga y se recupera cuando hay margen.";
+        StateLabel.ToolTip=$"Máximo {limitCeiling} FPS. Auto usa el tiempo de los cuadros lentos que se repiten (p95).\n"+
+            "Baja con la carga y vuelve a subir cuando el juego mantiene el ritmo.";
     }
 }
